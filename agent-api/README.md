@@ -1,7 +1,9 @@
 # Agent API for gymportal.io
 
 An interface through which AI agents and automations access **one gym** on gymportal.io:
-answering questions about members, contracts, access, payments and occupancy.
+answering questions about members, contracts, access, payments and occupancy, and, if
+wanted, writing (change contact data, cancel, withdraw a cancellation, pause, resume, add a
+note).
 
 Built on top of [mariokehl/gymportal-io](https://github.com/mariokehl/gymportal-io), based on
 `develop` at v0.0.156. Licensed like the project: GPL-3.0.
@@ -15,19 +17,26 @@ operator's hands therefore has no way in. This API closes that gap without copyi
 logic: cancellation dates, deadlines and pause rules come from the same models and services
 that the portal and the member app use.
 
-## Two guarantees
+## Three guarantees
 
 1. **The gym comes from the token.** A token belongs to exactly one gym. Nothing in the
    request can select another gym; a member of another gym does not exist for the token
    (404).
-2. **A token can only do what its abilities allow.** Each area has its own read ability.
-   An agent that only needs to know the plans sees no members. If the gym has neither a
-   trial nor a subscription, the API stops answering, just like the portal (403
+2. **A token can only do what its abilities allow.** Each area has its own read ability,
+   and writing is separate from reading. An agent that only needs to know the plans sees no
+   members, and an agent that only answers questions gets no write ability. If the gym has
+   neither a trial nor a subscription, the API stops answering, just like the portal (403
    `gym_without_access`).
+3. **Writing takes two steps.** Without `"confirm": true` every write request only returns
+   the preview (`"preview": true`) and changes nothing, so the agent can show the person the
+   exact effect before anything is saved. `confirm` only counts in the JSON body, never in
+   the URL. When confirming, a cancellation repeats the date from the preview
+   (`expected_effective_date`); if that date has moved, nothing is saved (409).
 
 On top of that there is an audit log: every request is written to `agent_api_logs` (who,
-what, which member, status code), without the content of the response. The columns
-`changed_data` and `changes` are reserved for write requests and stay empty for reads.
+what, which member, status code, whether data was changed), without the content of the
+response. For an executed write, `changed_data` is set and `changes` holds the old and the
+new value; for reads both stay empty.
 
 ## Endpoints
 
@@ -50,6 +59,12 @@ Base: `/api/v1/agent`, authentication via `Authorization: Bearer <token>`. Fully
 | GET | `/occupancy` | `stats.read` | Visits by weekday and hour |
 | GET | `/stats` | `stats.read` | Key figures of the gym (every revenue figure only with `payments.read`) |
 | GET | `/insights/inactive-members` | `stats.read` | Running contract, but no visit for N days |
+| PATCH | `/members/{id}` | `members.write` | Change contact data (not the email, which is the login of the member app) |
+| POST | `/members/{id}/notes` | `members.write` | Add a note to the member |
+| POST | `/members/{id}/contract/cancellation` | `contracts.write` | Regular cancellation at the next possible date |
+| DELETE | `/members/{id}/contract/cancellation` | `contracts.write` | Withdraw a cancellation |
+| POST | `/members/{id}/contract/pause` | `contracts.write` | Pause from/to |
+| POST | `/members/{id}/contract/resume` | `contracts.write` | End a pause |
 
 Responses always share the same envelope: `{"success": true, "data": {...}}` or
 `{"success": false, "error": {"code": "...", "message": "..."}}`.
@@ -63,7 +78,7 @@ php artisan agent:token list --gym=<id or slug>
 php artisan agent:token revoke --id=<id>
 ```
 
-`--abilities` takes `read`, `all` or a list such as `members.read,contracts.read`.
+`--abilities` takes `read`, `all` or a list such as `members.read,contracts.read,contracts.write`.
 The token is shown once and stored only as a hash. `--expires=2027-01-31` sets an expiry
 date. The purpose is required because it belongs in the record of processing activities.
 
@@ -72,11 +87,20 @@ date. The purpose is required because it belongs in the record of processing act
 ```bash
 curl -H "Authorization: Bearer $TOKEN" "$URL/api/v1/agent/members/lookup?email=mia@example.org"
 curl -H "Authorization: Bearer $TOKEN" "$URL/api/v1/agent/members/7/contract"
+
+# Preview: changes nothing
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"reason":"move"}' "$URL/api/v1/agent/members/7/contract/cancellation"
+
+# Execute
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"reason":"move","confirm":true,"expected_effective_date":"2027-01-31","send_confirmation":true}' \
+     "$URL/api/v1/agent/members/7/contract/cancellation"
 ```
 
 ## For AI agents: MCP server
 
-[`mcp/server.mjs`](mcp/server.mjs) exposes the API as 12 tools via the Model Context
+[`mcp/server.mjs`](mcp/server.mjs) exposes the API as 21 tools via the Model Context
 Protocol (Node 18 or later, no dependencies). This lets any MCP-capable agent (desktop
 assistants, n8n, custom agents) work with it directly:
 
@@ -91,6 +115,8 @@ assistants, n8n, custom agents) work with it directly:
   }
 }
 ```
+
+The write tools pass `confirm` through; without `confirm: true` they only return the preview.
 
 ## Integration into gymportal.io
 
@@ -112,7 +138,8 @@ php artisan db:seed --class=AgentApiDemoSeeder   # invented data to try things o
 
 ## Tests
 
-21 tests in `tests/Feature/Api/Agent/AgentApiTest.php` against the real business logic
+36 tests in `tests/Feature/Api/Agent/AgentApiTest.php` against the real business logic
 (in-memory SQLite like the rest of the suite): authentication, revoked and expired tokens,
-abilities, tenant isolation, contract data, access, occupancy, key figures, audit log, command
-line, plus a test that keeps `openapi.yaml` and the MCP server in sync with the actual routes.
+abilities, tenant isolation, contract data, access, occupancy, key figures, every write path
+with preview and execution, audit log, command line, plus a test that keeps `openapi.yaml`
+and the MCP server in sync with the actual routes.
