@@ -384,7 +384,13 @@ class MemberFilterTest extends TestCase
     public function it_exports_the_filtered_members_as_csv(): void
     {
         $lea = $this->member(['first_name' => 'Lea', 'last_name' => '=HYPERLINK("x")', 'status' => 'active']);
-        $tim = $this->member(['first_name' => 'Tim', 'status' => 'active', 'birth_date' => '1990-03-15']);
+        $tim = $this->member([
+            'first_name' => 'Tim',
+            'status' => 'active',
+            'birth_date' => '1990-03-15',
+            'phone' => '+49 170 1234567',
+            'address' => 'Hauptstraße 12',
+        ]);
         $this->member(['first_name' => 'Eva', 'status' => 'paused']);
         $foreign = Member::factory()->create(['first_name' => 'Fremd', 'status' => 'active']);
         $filter = $this->filterFor('status', 'any', ['values' => ['active']]);
@@ -403,6 +409,12 @@ class MemberFilterTest extends TestCase
         // Birth date follows the age column.
         $this->assertStringContainsString(';Alter;Geburtsdatum;', $csv);
         $this->assertStringContainsString(';15.03.1990;', $csv);
+        // Mobile number follows the email, street and house number precede the postal code.
+        $this->assertStringContainsString(';E-Mail;Mobilfunknummer;', $csv);
+        $this->assertStringContainsString(';"Straße und Hausnummer";PLZ;', $csv);
+        // A leading "+" becomes "00" and a trailing space keeps the number as text.
+        $this->assertStringContainsString(';"0049 170 1234567 ";', $csv);
+        $this->assertStringContainsString(';"Hauptstraße 12";', $csv);
         // Formula cells are neutralized.
         $this->assertStringContainsString('"\'=HYPERLINK(""x"")"', $csv);
 

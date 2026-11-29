@@ -61,9 +61,11 @@ class MemberExportService
             'Vorname' => fn (Member $member) => $member->first_name,
             'Nachname' => fn (Member $member) => $member->last_name,
             'E-Mail' => fn (Member $member) => $member->email,
+            'Mobilfunknummer' => fn (Member $member) => $this->phoneCell($member->phone),
             'Alter' => fn (Member $member) => $member->age,
             'Geburtsdatum' => fn (Member $member) => $date($member->birth_date),
             'Status' => fn (Member $member) => $member->status_text,
+            'Straße und Hausnummer' => fn (Member $member) => $member->address,
             'PLZ' => fn (Member $member) => $member->postal_code,
             'Ort' => fn (Member $member) => $member->city,
             'Eintrittsdatum' => fn (Member $member) => $date($member->joined_date),
@@ -76,6 +78,18 @@ class MemberExportService
             'Letzter Check-In' => fn (Member $member) => $date($member->last_check_in_at),
             'NFC-Tags' => fn (Member $member) => implode(', ', $this->memberList->nfcTags($member)),
         ];
+    }
+
+    /**
+     * Replaces a leading "+" with the equivalent "00" dialing prefix and adds a
+     * trailing space, so spreadsheets keep the number as text instead of
+     * reading it as a formula or a number without its leading zeros.
+     */
+    private function phoneCell(?string $phone): string
+    {
+        $phone = trim((string) $phone);
+
+        return $phone === '' ? '' : preg_replace('/^\+/', '00', $phone).' ';
     }
 
     /**
