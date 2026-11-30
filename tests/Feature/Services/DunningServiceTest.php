@@ -562,4 +562,43 @@ class DunningServiceTest extends TestCase
         $this->assertSame(DunningNotice::LEVEL_REMINDER, $rows[0]['level']);
         $this->assertSame(30.0, $rows[0]['open_amount']);
     }
+
+    public function test_cash_payments_are_not_dunned(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $this->overduePayment($member, daysOverdue: 30)->update(['payment_method' => 'cash']);
+
+        $this->assertNull($this->service->escalate($member->fresh(), $gym));
+        $this->assertCount(0, $this->service->membersWithOverduePayments($gym));
+    }
+
+    public function test_cash_payments_are_left_out_of_the_dunned_total(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $this->overduePayment($member, amount: 30.00, daysOverdue: 40);
+        $this->overduePayment($member, amount: 20.00, daysOverdue: 40)->update(['payment_method' => 'cash']);
+
+        $this->assertSame(30.0, (float) $member->payments()->dunnable()->sum('amount'));
+    }
+
+    public function test_an_open_cash_payment_does_not_keep_the_dunning_level(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'overdue']);
+        $this->overduePayment($member, daysOverdue: 30)->update(['payment_method' => 'cash']);
+
+        DunningNotice::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'level' => DunningNotice::LEVEL_REMINDER,
+            'fee' => 0,
+            'triggered_at' => Carbon::now()->subWeek(),
+            'channel' => 'email',
+        ]);
+
+        $this->assertSame(1, $this->service->processGym($gym)['reset']);
+        $this->assertSame(0, $member->fresh()->current_dunning_level);
+    }
 }
