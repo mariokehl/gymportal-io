@@ -172,7 +172,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
-import { Check } from 'lucide-vue-next'
+import { Check } from '@lucide/vue'
 import StatusPill from '@/Components/Inkasso/StatusPill.vue'
 import { formatCurrency } from '@/utils/formatters'
 

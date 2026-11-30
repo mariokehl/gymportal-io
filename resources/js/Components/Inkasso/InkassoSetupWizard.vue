@@ -170,7 +170,7 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { Check, CheckCircle2 } from 'lucide-vue-next'
+import { Check, CheckCircle2 } from '@lucide/vue'
 
 const emit = defineEmits(['close', 'activated'])
 

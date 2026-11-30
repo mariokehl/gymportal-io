@@ -304,7 +304,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { Link } from '@inertiajs/vue3'
-import { Info } from 'lucide-vue-next'
+import { Info } from '@lucide/vue'
 import StatusPill from '@/Components/Inkasso/StatusPill.vue'
 import HandoverModal from '@/Components/Inkasso/HandoverModal.vue'
 import BookPaymentModal from '@/Components/Inkasso/BookPaymentModal.vue'

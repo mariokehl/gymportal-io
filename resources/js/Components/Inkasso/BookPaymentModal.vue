@@ -127,7 +127,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
-import { Check } from 'lucide-vue-next'
+import { Check } from '@lucide/vue'
 import RadioCard from '@/Components/Inkasso/RadioCard.vue'
 import { formatCurrency, formatDate, todayInDisplayTimezone } from '@/utils/formatters'
 

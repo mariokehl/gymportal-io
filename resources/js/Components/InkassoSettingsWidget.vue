@@ -352,7 +352,7 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import { Link } from '@inertiajs/vue3'
-import { CheckCircle2 } from 'lucide-vue-next'
+import { CheckCircle2 } from '@lucide/vue'
 import InkassoSetupWizard from '@/Components/Inkasso/InkassoSetupWizard.vue'
 import ToggleRow from '@/Components/Inkasso/ToggleRow.vue'
 import RadioCard from '@/Components/Inkasso/RadioCard.vue'

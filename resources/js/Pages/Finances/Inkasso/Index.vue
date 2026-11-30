@@ -183,7 +183,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
-import { Plus, Info, ListChecks, UserCheck } from 'lucide-vue-next'
+import { Plus, Info, ListChecks, UserCheck } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import TabRail from '@/Components/TabRail.vue'
 import StatusPill from '@/Components/Inkasso/StatusPill.vue'
