@@ -35,24 +35,42 @@
           <div
             v-for="(notification, index) in notifications.data"
             :key="notification.id"
-            class="p-6 hover:bg-surface-muted cursor-pointer transition-colors"
+            class="relative p-6 border-l-4 hover:bg-surface-muted cursor-pointer transition-colors"
             :class="[
-              !notification.read_at ? 'bg-brand-subtle border-l-4 border-brand' : '',
+              !notification.read_at ? 'bg-brand-subtle border-l-brand' : 'border-l-transparent',
               index !== notifications.data.length - 1 ? 'border-b border-line' : ''
             ]"
             @click="handleNotificationClick(notification)"
           >
+            <!-- Unread Indicator -->
+            <span v-if="!notification.read_at" class="absolute top-3 right-3 w-2.5 h-2.5 bg-brand rounded-full">
+              <span class="sr-only">Ungelesen</span>
+            </span>
+
             <div class="flex items-start space-x-4">
-              <!-- Status Indicator -->
-              <div class="flex-shrink-0 mt-1">
-                <div
-                  class="w-3 h-3 rounded-full"
-                  :class="notification.read_at ? 'bg-line-strong' : 'bg-brand'"
-                ></div>
-              </div>
+              <!-- Organization Symbol -->
+              <span
+                v-if="notificationOrganization(notification)"
+                class="w-8 h-8 flex-shrink-0 self-center rounded-lg flex items-center justify-center text-sm font-semibold leading-none"
+                :style="symbolTileStyle(notificationOrganization(notification))"
+                :title="notificationOrganization(notification).name"
+                aria-hidden="true"
+              >
+                {{ resolveSymbol(notificationOrganization(notification)).content }}
+              </span>
+              <span
+                v-else
+                class="w-8 h-8 flex-shrink-0 self-center rounded-lg flex items-center justify-center bg-fill text-ink-muted"
+                aria-hidden="true"
+              >
+                <Bell class="w-4 h-4" />
+              </span>
 
               <!-- Notification Content -->
               <div class="flex-1 min-w-0">
+                <p v-if="notificationOrganization(notification)" class="sr-only">
+                  {{ notificationOrganization(notification).name }}:
+                </p>
                 <div class="flex items-center justify-between">
                   <h4 class="text-lg font-semibold text-ink">
                     {{ notification.data.title || 'Benachrichtigung' }}
@@ -66,27 +84,24 @@
                   {{ notification.data.message || '' }}
                 </p>
 
-                <!-- Type Badge -->
-                <div class="mt-3">
+                <!-- Type Badge & Actions -->
+                <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <span
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                     :class="getTypeBadgeClass(notification.data.type)"
                   >
                     {{ getTypeText(notification.data.type) }}
                   </span>
+                  <button
+                    v-if="!notification.read_at"
+                    @click.stop="markAsRead(notification)"
+                    class="text-brand-ink hover:text-brand-ink-strong text-sm font-medium"
+                  >
+                    Als gelesen markieren
+                  </button>
                 </div>
               </div>
 
-              <!-- Actions -->
-              <div class="flex-shrink-0">
-                <button
-                  v-if="!notification.read_at"
-                  @click.stop="markAsRead(notification)"
-                  class="text-brand-ink hover:text-brand-ink-strong text-sm font-medium"
-                >
-                  Als gelesen markieren
-                </button>
-              </div>
             </div>
           </div>
         </div>
@@ -110,12 +125,13 @@
 <script setup>
 import { computed } from 'vue'
 import { Bell } from '@lucide/vue'
-import { router } from '@inertiajs/vue3'
+import { router, usePage } from '@inertiajs/vue3'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import AppShell from '@/Layouts/AppShell.vue'
 import Pagination from '@/Components/Pagination.vue'
 import axios from 'axios'
 import { formatDateRelative as formatDate } from '@/utils/formatters'
+import { findOrganization, resolveSymbol, symbolTileStyle } from '@/utils/organizationSymbol'
 
 defineOptions({ layout: AppShell })
 
@@ -125,6 +141,14 @@ const props = defineProps({
     required: true
   }
 })
+
+const page = usePage()
+
+// Resolve the symbol from the organizations the user can access, so foreign
+// gyms never show up here.
+const organizations = computed(() => page.props.auth?.user?.all_gyms ?? [])
+
+const notificationOrganization = (notification) => findOrganization(organizations.value, notification.data?.gym_id)
 
 const unreadCount = computed(() => {
   return props.notifications.data.filter(notification => !notification.read_at).length

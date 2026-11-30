@@ -208,7 +208,7 @@ import MemberStatusBadge from '@/Components/MemberStatusBadge.vue'
 import MemberIdentity from '@/Components/Members/MemberIdentity.vue'
 import Tooltip from '@/Components/Tooltip.vue'
 import { formatDate } from '@/utils/formatters'
-import { resolveSymbol, symbolTileStyle } from '@/utils/organizationSymbol'
+import { findOrganization, resolveSymbol, symbolTileStyle } from '@/utils/organizationSymbol'
 
 defineOptions({ layout: AppShell })
 
@@ -230,12 +230,9 @@ const page = usePage()
 
 // Notifications carry the gym they were raised for. Resolve the symbol from the
 // organizations the user can access, so foreign gyms never show up here.
-const organizationsById = computed(() => new Map(
-    (page.props.auth?.user?.all_gyms ?? []).map((organization) => [String(organization.id), organization])
-))
+const organizations = computed(() => page.props.auth?.user?.all_gyms ?? [])
 
-const notificationOrganization = (notification) =>
-    notification.gym_id != null ? organizationsById.value.get(String(notification.gym_id)) ?? null : null
+const notificationOrganization = (notification) => findOrganization(organizations.value, notification.gym_id)
 
 const REDACTED_STAT_KEYS = ['active_members', 'monthly_revenue']
 
