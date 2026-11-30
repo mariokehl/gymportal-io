@@ -15,28 +15,41 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Mollie\Api\Exceptions\ApiException;
 use Mollie\Api\MollieApiClient;
-use Mollie\Api\Resources\Customer;
-use Mollie\Api\Resources\Mandate;
-use Mollie\Api\Resources\Payment as MolliePayment;
-use Mollie\Api\Resources\MethodCollection;
-use Mollie\Api\Resources\Refund as MollieRefund;
-use Mollie\Api\Resources\RefundCollection;
 use Mollie\Api\Resources\Chargeback as MollieChargeback;
 use Mollie\Api\Resources\ChargebackCollection;
+use Mollie\Api\Resources\Customer;
+use Mollie\Api\Resources\Mandate;
+use Mollie\Api\Resources\MethodCollection;
+use Mollie\Api\Resources\Payment as MolliePayment;
 use Mollie\Api\Resources\PaymentLink as MolliePaymentLink;
+use Mollie\Api\Resources\Refund as MollieRefund;
+use Mollie\Api\Resources\RefundCollection;
 use Mollie\Api\Types\MandateMethod;
 
 class MollieService
 {
     private const MOLLIE_DESCRIPTION_MAX_LENGTH = 255;
 
-    public const CHARGEBACK_FEE = 10.00;
+    /** No fee when the chargeback cannot be classified (method or reason code unknown). */
+    public const CHARGEBACK_FEE_UNKNOWN = 0.00;
+
+    /** SEPA direct debit reversed by the account holder (reason code MD06). */
+    public const CHARGEBACK_FEE_DIRECTDEBIT_REVERSAL = 10.00;
+
+    /** Any other failed SEPA direct debit (e.g. AM04, AC01, MS03). */
+    public const CHARGEBACK_FEE_DIRECTDEBIT_FAILED = 0.95;
+
+    /** Disputed credit card payment. */
+    public const CHARGEBACK_FEE_CREDITCARD = 25.00;
+
+    /** SEPA reason code for a refund requested by the account holder. */
+    public const SEPA_REASON_CODE_REVERSAL = 'MD06';
 
     protected $client;
 
     public function __construct()
     {
-        $this->client = new MollieApiClient();
+        $this->client = new MollieApiClient;
     }
 
     /**
@@ -67,7 +80,7 @@ class MollieService
     {
         $config = $this->getConfig($gym);
 
-        if (!isset($config['api_key'])) {
+        if (! isset($config['api_key'])) {
             throw new Exception('Mollie API-Schlüssel nicht konfiguriert');
         }
 
@@ -78,9 +91,6 @@ class MollieService
 
     /**
      * Validate OAuth token and check required permissions
-     *
-     * @param string $oauthToken
-     * @return array
      */
     public function validateOAuthToken(string $oauthToken): array
     {
@@ -99,19 +109,20 @@ class MollieService
             $availablePermissions = [];
 
             foreach ($permissions as $permission) {
-                if ($permission->granted)
+                if ($permission->granted) {
                     $availablePermissions[] = $permission->id;
+                }
             }
 
             // Check if all required permissions are available
             $missingPermissions = array_diff($requiredPermissions, $availablePermissions);
 
-            if (!empty($missingPermissions)) {
+            if (! empty($missingPermissions)) {
                 return [
                     'valid' => false,
-                    'message' => 'Fehlende Berechtigungen: ' . implode(', ', $missingPermissions),
+                    'message' => 'Fehlende Berechtigungen: '.implode(', ', $missingPermissions),
                     'missing_permissions' => $missingPermissions,
-                    'available_permissions' => $availablePermissions
+                    'available_permissions' => $availablePermissions,
                 ];
             }
 
@@ -124,12 +135,12 @@ class MollieService
         } catch (ApiException $e) {
             return [
                 'valid' => false,
-                'message' => 'API-Fehler bei Token-Validierung: ' . $e->getMessage()
+                'message' => 'API-Fehler bei Token-Validierung: '.$e->getMessage(),
             ];
         } catch (Exception $e) {
             return [
                 'valid' => false,
-                'message' => 'Unerwarteter Fehler bei Token-Validierung: ' . $e->getMessage()
+                'message' => 'Unerwarteter Fehler bei Token-Validierung: '.$e->getMessage(),
             ];
         }
     }
@@ -152,8 +163,6 @@ class MollieService
     /**
      * Get customer
      *
-     * @param Gym $gym
-     * @param string $customerId
      * @return Customer
      */
     public function getCustomer(Gym $gym, string $customerId)
@@ -195,7 +204,7 @@ class MollieService
         $mollieParams = [
             'amount' => [
                 'currency' => $paymentData['currency'] ?? 'EUR',
-                'value' => number_format($paymentData['amount'], 2, '.', '')
+                'value' => number_format($paymentData['amount'], 2, '.', ''),
             ],
             'description' => $this->formatDescription($config, $paymentData['description'], $member),
             'redirectUrl' => $paymentData['redirectUrl'] ?? $config['redirect_url'],
@@ -203,7 +212,7 @@ class MollieService
             'method' => str_starts_with($paymentData['method'], 'mollie_')
                 ? substr($paymentData['method'], 7)
                 : $paymentData['method'],
-            'metadata' => $paymentData['metadata'] ?? []
+            'metadata' => $paymentData['metadata'] ?? [],
         ];
 
         // Optionale Parameter hinzufügen (für wiederkehrende Zahlungen)
@@ -247,8 +256,8 @@ class MollieService
                 'payment_id' => $payment->id,
                 'member_id' => $member->id,
                 'membership_id' => $payment->membership_id,
-                'gym_id' => $member->gym_id
-            ]
+                'gym_id' => $member->gym_id,
+            ],
         ];
 
         // Validate payment details
@@ -259,6 +268,43 @@ class MollieService
 
         // Update payment in local database
         $this->updatePayment($molliePayment, $payment, $paymentMethod);
+
+        return $molliePayment;
+    }
+
+    /**
+     * Create a one-off Mollie checkout for an existing local payment, e.g. the
+     * part of a guest purchase not covered by credit. The local payment keeps
+     * its amount and is linked to the Mollie payment for the webhook.
+     */
+    public function createOneoffPaymentFor(Payment $payment, string $method, string $redirectUrl): MolliePayment
+    {
+        $gym = $payment->gym;
+        $client = $this->initializeClient($gym);
+        $config = $this->getConfig($gym);
+
+        $molliePayment = $client->payments->create([
+            'amount' => [
+                'currency' => $payment->currency ?? 'EUR',
+                'value' => number_format($payment->amount, 2, '.', ''),
+            ],
+            'description' => $this->formatDescription($config, $payment->description, $payment->member),
+            'redirectUrl' => $redirectUrl,
+            'webhookUrl' => $config['webhook_url'] ?? '',
+            'method' => str_starts_with($method, 'mollie_') ? substr($method, 7) : $method,
+            'metadata' => [
+                'payment_id' => $payment->id,
+                'member_id' => $payment->member_id,
+                'gym_id' => $gym->id,
+            ],
+        ]);
+
+        $payment->update([
+            'mollie_payment_id' => $molliePayment->id,
+            'mollie_status' => $molliePayment->status,
+            'checkout_url' => $molliePayment->getCheckoutUrl(),
+            'payment_method' => str_starts_with($method, 'mollie_') ? $method : 'mollie_'.$method,
+        ]);
 
         return $molliePayment;
     }
@@ -282,11 +328,6 @@ class MollieService
         return null;
     }
 
-    /**
-     * @param array $paymentData
-     * @param array $config
-     * @return array
-     */
     private function getMollieParamsBy(array $paymentData, array $config): array
     {
         $member = $this->resolveMemberFromPaymentData($paymentData);
@@ -294,7 +335,7 @@ class MollieService
         $mollieParams = [
             'amount' => [
                 'currency' => $paymentData['currency'] ?? 'EUR',
-                'value' => number_format($paymentData['amount'], 2, '.', '')
+                'value' => number_format($paymentData['amount'], 2, '.', ''),
             ],
             'description' => $this->formatDescription($config, $paymentData['description'], $member),
             'redirectUrl' => $paymentData['redirectUrl'] ?? $config['redirect_url'],
@@ -302,7 +343,7 @@ class MollieService
             'method' => str_starts_with($paymentData['method'], 'mollie_')
                 ? substr($paymentData['method'], 7)
                 : $paymentData['method'],
-            'metadata' => $paymentData['metadata'] ?? []
+            'metadata' => $paymentData['metadata'] ?? [],
         ];
 
         // Optionale Parameter hinzufügen (für wiederkehrende Zahlungen)
@@ -381,15 +422,15 @@ class MollieService
         $config = $this->getConfig($gym);
         $apiKey = $config['api_key'] ?? null;
 
-        if (!$apiKey) {
+        if (! $apiKey) {
             throw new Exception('Mollie API-Schlüssel nicht konfiguriert');
         }
 
         $response = Http::withHeaders([
-            'Authorization' => 'Bearer ' . $apiKey,
+            'Authorization' => 'Bearer '.$apiKey,
         ])->get("https://api.mollie.com/v2/payment-links/{$paymentLinkId}/payments");
 
-        if (!$response->successful()) {
+        if (! $response->successful()) {
             Log::error('Mollie: Failed to fetch payment link payments', [
                 'payment_link_id' => $paymentLinkId,
                 'status' => $response->status(),
@@ -414,10 +455,6 @@ class MollieService
 
     /**
      * Get a mandate from Mollie
-     *
-     * @param Gym $gym
-     * @param string $customerId
-     * @return Mandate|null
      */
     public function getMandate(Gym $gym, string $customerId): ?Mandate
     {
@@ -441,13 +478,52 @@ class MollieService
     }
 
     /**
+     * Returns the IBAN Mollie stores on a direct debit mandate, masked.
+     *
+     * Used wherever the account data is only displayed, so the full number
+     * does not leave the server. Returns null when the mandate carries no
+     * account number (e.g. a card or PayPal mandate).
+     *
+     * @throws ApiException when Mollie cannot be reached or rejects the request
+     * @throws Exception when Mollie is not configured for the gym
+     */
+    public function getMaskedMandateIban(Gym $gym, string $customerId, string $mandateId): ?string
+    {
+        return PaymentMethod::maskIban($this->getMandateIban($gym, $customerId, $mandateId));
+    }
+
+    /**
+     * Returns the full IBAN Mollie stores on a direct debit mandate.
+     *
+     * Mollie holds the account data once a mandate is issued, so this is the
+     * only reliable source of the IBAN being collected from. Only hand it on
+     * where an operator explicitly asked to see or edit it. Returns null when
+     * the mandate carries no account number (e.g. a card or PayPal mandate).
+     *
+     * @throws ApiException when Mollie cannot be reached or rejects the request
+     * @throws Exception when Mollie is not configured for the gym
+     */
+    public function getMandateIban(Gym $gym, string $customerId, string $mandateId): ?string
+    {
+        $client = $this->initializeClient($gym);
+
+        $mandate = $client->mandates->getForId($customerId, $mandateId);
+
+        if ($mandate->method !== MandateMethod::DIRECTDEBIT) {
+            return null;
+        }
+
+        $iban = strtoupper(preg_replace('/\s+/', '', (string) ($mandate->details->consumerAccount ?? '')));
+
+        return $iban === '' ? null : $iban;
+    }
+
+    /**
      * Create a mandate for a specific customer
      *
-     * @param Gym $gym
-     * @param Customer $customer Provide the related customer.
-     * @param PaymentMethod $paymentMethod Payment method of the mandate. SEPA Direct Debit and PayPal mandates can be created directly. Possible values: creditcard directdebit paypal
-     * @param string $consumerName The customer's name.
-     * @return Mandate
+     * @param  Customer  $customer  Provide the related customer.
+     * @param  PaymentMethod  $paymentMethod  Payment method of the mandate. SEPA Direct Debit and PayPal mandates can be created directly. Possible values: creditcard directdebit paypal
+     * @param  string  $consumerName  The customer's name.
      */
     public function createMandate(Gym $gym, Customer $customer, PaymentMethod $paymentMethod, string $consumerName): Mandate
     {
@@ -467,11 +543,6 @@ class MollieService
 
     /**
      * Revoke a mandate
-     *
-     * @param Gym $gym
-     * @param Customer $customer
-     * @param string $mandateId
-     * @return void
      */
     public function revokeMandate(Gym $gym, Customer $customer, string $mandateId): void
     {
@@ -481,10 +552,6 @@ class MollieService
 
     /**
      * Delete a customer at Mollie
-     *
-     * @param Gym $gym
-     * @param string $customerId
-     * @return void
      */
     public function deleteCustomer(Gym $gym, string $customerId): void
     {
@@ -502,11 +569,12 @@ class MollieService
         try {
             $molliePayment = $this->getPayment($gym, $paymentId);
             $localPayment = Payment::where('gym_id', $gym->id)
-                                  ->where('mollie_payment_id', $paymentId)
-                                  ->first();
+                ->where('mollie_payment_id', $paymentId)
+                ->first();
 
-            if (!$localPayment) {
+            if (! $localPayment) {
                 Log::warning("Lokale Zahlung nicht gefunden für Mollie Payment ID: {$paymentId}");
+
                 return;
             }
 
@@ -518,7 +586,7 @@ class MollieService
                 'failed_at' => $molliePayment->isFailed() ? now() : null,
                 'canceled_at' => $molliePayment->isCanceled() ? now() : null,
                 'expired_at' => $molliePayment->isExpired() ? now() : null,
-                'webhook_processed_at' => now()
+                'webhook_processed_at' => now(),
             ]);
 
             // Perform additional actions based on status
@@ -527,7 +595,7 @@ class MollieService
             Log::info("Webhook erfolgreich verarbeitet für Payment ID: {$paymentId}");
 
         } catch (Exception $e) {
-            Log::error("Fehler beim Verarbeiten des Webhooks: " . $e->getMessage());
+            Log::error('Fehler beim Verarbeiten des Webhooks: '.$e->getMessage());
             throw $e;
         }
     }
@@ -548,20 +616,16 @@ class MollieService
      * In test mode a query parameter is appended: it makes the URL unique for Mollie
      * while still hitting the very same route and controller on our side, since
      * Laravel matches routes on the path only.
-     *
-     * @param string $webhookUrl
-     * @param boolean $testMode
-     * @return string
      */
     public static function resolveWebhookUrl(string $webhookUrl, bool $testMode = false): string
     {
-        $url = !app()->environment('local')
+        $url = ! app()->environment('local')
             ? $webhookUrl
-            : request()->getSchemeAndHttpHost() . '/api/v1/public/mollie/webhook';
+            : request()->getSchemeAndHttpHost().'/api/v1/public/mollie/webhook';
 
-        $marker = self::WEBHOOK_TEST_MODE_PARAM . '=' . self::WEBHOOK_TEST_MODE_VALUE;
+        $marker = self::WEBHOOK_TEST_MODE_PARAM.'='.self::WEBHOOK_TEST_MODE_VALUE;
 
-        if (!$testMode) {
+        if (! $testMode) {
             return $url;
         }
 
@@ -573,19 +637,16 @@ class MollieService
         // Keep any query string that is already present on the configured URL
         $separator = str_contains($url, '?') ? '&' : '?';
 
-        return $url . $separator . $marker;
+        return $url.$separator.$marker;
     }
 
     /**
      * Build the name Mollie webhooks are registered under.
      * Mollie enforces uniqueness on this name, so it doubles as our lookup key.
-     *
-     * @param boolean $testMode
-     * @return string
      */
     public static function webhookName(bool $testMode): string
     {
-        return 'Webhook #1 (autogenerated by gymportal.io)' . ($testMode ? ' TEST' : null);
+        return 'Webhook #1 (autogenerated by gymportal.io)'.($testMode ? ' TEST' : null);
     }
 
     /**
@@ -595,23 +656,21 @@ class MollieService
      * (e.g. a changing tunnel host in local development), while Mollie still rejects a second
      * webhook using the same name.
      *
-     * @param string $oauthToken
-     * @param string $webhookUrl
-     * @param boolean $testMode
      * @return array|null The matching webhook or null if none is registered
+     *
      * @throws Exception If the webhooks could not be fetched
      */
     public static function findWebhookByUrl(string $oauthToken, string $webhookUrl, bool $testMode): ?array
     {
         $response = Http::withHeaders([
-            'Authorization' => 'Bearer ' . $oauthToken
+            'Authorization' => 'Bearer '.$oauthToken,
         ])->get('https://api.mollie.com/v2/webhooks', [
             'testmode' => $testMode ? 'true' : 'false',
             'limit' => 250,
         ]);
 
-        if (!$response->successful()) {
-            throw new Exception('Webhooks konnten nicht abgerufen werden: ' . $response->body());
+        if (! $response->successful()) {
+            throw new Exception('Webhooks konnten nicht abgerufen werden: '.$response->body());
         }
 
         $expectedUrl = rtrim(self::resolveWebhookUrl($webhookUrl, $testMode), '/');
@@ -638,42 +697,35 @@ class MollieService
     /**
      * Update the URL of an existing webhook
      *
-     * @param string $oauthToken
-     * @param string $webhookId
-     * @param string $webhookUrl
-     * @param boolean $testMode
-     * @return void
      * @throws Exception If the webhook could not be updated
      */
     public static function updateWebhookUrl(string $oauthToken, string $webhookId, string $webhookUrl, bool $testMode): void
     {
         $response = Http::withHeaders([
-            'Authorization' => 'Bearer ' . $oauthToken,
-            'Content-Type' => 'application/json'
+            'Authorization' => 'Bearer '.$oauthToken,
+            'Content-Type' => 'application/json',
         ])->patch("https://api.mollie.com/v2/webhooks/{$webhookId}", [
             'url' => self::resolveWebhookUrl($webhookUrl, $testMode),
             'testmode' => $testMode,
         ]);
 
-        if (!$response->successful()) {
-            throw new Exception('Webhook konnte nicht aktualisiert werden: ' . $response->body());
+        if (! $response->successful()) {
+            throw new Exception('Webhook konnte nicht aktualisiert werden: '.$response->body());
         }
     }
 
     /**
      * Create webhook in Mollie
      *
-     * @param string $oauthToken
-     * @param string $webhookUrl
-     * @param boolean $testMode
      * @return string The webhooks idenitifier
+     *
      * @throws Exception If webhook could not be created
      */
     public static function createWebhook(string $oauthToken, string $webhookUrl, bool $testMode): string
     {
         $response = Http::withHeaders([
-            'Authorization' => 'Bearer ' . $oauthToken,
-            'Content-Type' => 'application/json'
+            'Authorization' => 'Bearer '.$oauthToken,
+            'Content-Type' => 'application/json',
         ])->post('https://api.mollie.com/v2/webhooks', [
             'url' => self::resolveWebhookUrl($webhookUrl, $testMode),
             'name' => self::webhookName($testMode),
@@ -685,7 +737,7 @@ class MollieService
             return $response->json()['id'];
         }
 
-        throw new Exception('Webhook konnte nicht erstellt werden: ' . $response->body());
+        throw new Exception('Webhook konnte nicht erstellt werden: '.$response->body());
     }
 
     /**
@@ -693,10 +745,8 @@ class MollieService
      * A single Mollie account can only hold one webhook per URL and name, so a second gym
      * that is set up under the same account adopts the existing one.
      *
-     * @param string $oauthToken
-     * @param string $webhookUrl
-     * @param boolean $testMode
      * @return array{id: string, reused: bool}
+     *
      * @throws Exception If the webhook could neither be found nor created
      */
     public static function findOrCreateWebhook(string $oauthToken, string $webhookUrl, bool $testMode): array
@@ -722,9 +772,7 @@ class MollieService
      * The Mollie config is stored encrypted, so this cannot be filtered in SQL
      * and has to be resolved in PHP.
      *
-     * @param string $webhookId
-     * @param integer|null $exceptGymId Gym whose config is currently being replaced
-     * @return boolean
+     * @param  int|null  $exceptGymId  Gym whose config is currently being replaced
      */
     public static function isWebhookSharedByOtherGyms(string $webhookId, ?int $exceptGymId = null): bool
     {
@@ -740,9 +788,7 @@ class MollieService
      * Skipped when another gym still uses the same webhook, otherwise removing the
      * configuration of one gym would silently break payments of another one.
      *
-     * @param array $config
-     * @param integer|null $exceptGymId Gym whose config is currently being removed or replaced
-     * @return void
+     * @param  int|null  $exceptGymId  Gym whose config is currently being removed or replaced
      */
     public static function deleteWebhookIfAny(array $config = [], ?int $exceptGymId = null): void
     {
@@ -758,7 +804,7 @@ class MollieService
 
             try {
                 $httpRequest = Http::withHeaders([
-                    'Authorization' => 'Bearer ' . $config['oauth_token']
+                    'Authorization' => 'Bearer '.$config['oauth_token'],
                 ]);
 
                 // Add testmode to body if configured
@@ -777,20 +823,34 @@ class MollieService
     }
 
     /**
-     * Perform additional actions based on status
+     * List payment methods
+     *
+     * @param  string|null  $sequenceType  oneoff, first, or recurring
      */
-    public function getAvailableMethods(Gym $gym): array
+    public function getAvailableMethods(Gym $gym, ?string $sequenceType = null): array
     {
         $client = $this->initializeClient($gym);
         $config = $this->getConfig($gym);
 
-        /** @var MethodCollection $methods */
-        $methods = $client->methods->allEnabled();
-        $enabledMethods = $config['enabled_methods'] ?? [];
+        $params = [
+            'locale' => 'de_DE',
+        ];
+        if ($sequenceType) {
+            $params['sequenceType'] = $sequenceType;
+        }
 
-        return array_filter($methods->toArray(), function($method) use ($enabledMethods) {
-            return in_array($method->id, $enabledMethods);
-        });
+        /** @var MethodCollection $methods */
+        $methods = $client->methods->allEnabled($params);
+
+        if ($sequenceType === 'recurring') {
+            $enabledMethods = $config['enabled_methods'] ?? [];
+
+            return $methods->filter(function ($method) use ($enabledMethods) {
+                return in_array($method->id, $enabledMethods);
+            })->getArrayCopy();
+        }
+
+        return $methods->getArrayCopy();
     }
 
     /**
@@ -798,7 +858,7 @@ class MollieService
      */
     protected function validatePaymentData(array $paymentData): void
     {
-        if (!isset($paymentData['description']) || empty($paymentData['description'])) {
+        if (! isset($paymentData['description']) || empty($paymentData['description'])) {
             throw new \InvalidArgumentException('Zahlungsbeschreibung ist erforderlich');
         }
 
@@ -807,9 +867,11 @@ class MollieService
         if (
             strpos($paymentData['method'], 'creditcard') &&
             isset($paymentData['sequenceType']) && $paymentData['sequenceType'] === 'first'
-        ) return;
+        ) {
+            return;
+        }
 
-        if (!isset($paymentData['amount']) || $paymentData['amount'] <= 0) {
+        if (! isset($paymentData['amount']) || $paymentData['amount'] <= 0) {
             throw new \InvalidArgumentException('Ungültiger Zahlungsbetrag');
         }
 
@@ -831,8 +893,8 @@ class MollieService
     {
         $prefix = $config['description_prefix'] ?? '';
 
-        if ($prefix && !str_starts_with($description, $prefix)) {
-            $description = $prefix . ' - ' . $description;
+        if ($prefix && ! str_starts_with($description, $prefix)) {
+            $description = $prefix.' - '.$description;
         }
 
         $suffix = $this->buildMemberSuffix($member);
@@ -847,7 +909,7 @@ class MollieService
             return mb_substr($suffix, 0, self::MOLLIE_DESCRIPTION_MAX_LENGTH);
         }
 
-        return mb_substr($description, 0, $maxBaseLength) . $suffix;
+        return mb_substr($description, 0, $maxBaseLength).$suffix;
     }
 
     /**
@@ -872,7 +934,7 @@ class MollieService
      */
     protected function buildMemberSuffix(?Member $member): string
     {
-        if (!$member) {
+        if (! $member) {
             return '';
         }
 
@@ -886,7 +948,7 @@ class MollieService
             return '';
         }
 
-        return ' - ' . implode(' ', $parts);
+        return ' - '.implode(' ', $parts);
     }
 
     /**
@@ -908,7 +970,7 @@ class MollieService
             'user_id' => $paymentData['metadata']['user_id'] ?? null,
             'member_id' => $paymentData['metadata']['member_id'] ?? null,
             'invoice_id' => $paymentData['metadata']['invoice_id'] ?? null,
-            'metadata' => $paymentData['metdata'] ?? null,
+            'metadata' => $paymentData['metadata'] ?? null,
             'execution_date' => Carbon::now()->format('Y-m-d'),
             'due_date' => Carbon::now()->format('Y-m-d'),
             'created_at' => now(),
@@ -917,11 +979,6 @@ class MollieService
 
     /**
      * Update existing payment
-     *
-     * @param MolliePayment $molliePayment
-     * @param Payment $payment
-     * @param PaymentMethod $paymentMethod
-     * @return void
      */
     protected function updatePayment(MolliePayment $molliePayment, Payment $payment, PaymentMethod $paymentMethod): void
     {
@@ -950,7 +1007,7 @@ class MollieService
             'member_id' => $member->id,
             'mollie_customer_id' => $customerId,
             'mollie_mandate_id' => $mollieMandate->id ?? null,
-            'type' => 'mollie_' . str_replace('mollie_', '', $type),
+            'type' => 'mollie_'.str_replace('mollie_', '', $type),
             'status' => 'pending',
             'is_default' => true,
         ]);
@@ -962,17 +1019,19 @@ class MollieService
      * This method is fail-safe: after execution, there will be both a customer and (where applicable) a mandate.
      * For mandate types that require asynchronous creation, the mandate will be dispatched to a queue job.
      */
-    public function handleMolliePaymentMethod(Member $member, PaymentMethod $paymentMethod): bool|null
+    public function handleMolliePaymentMethod(Member $member, PaymentMethod $paymentMethod): ?bool
     {
         $mandateType = $member->gym->getMollieMandateType(str_replace('mollie_', '', $paymentMethod->type));
 
         if (
-            !str_starts_with($paymentMethod->type, 'mollie_') ||
-            !$mandateType
-        ) return null;
+            ! str_starts_with($paymentMethod->type, 'mollie_') ||
+            ! $mandateType
+        ) {
+            return null;
+        }
 
         // Ensure customer exists - create if not present
-        if (!$paymentMethod->mollie_customer_id) {
+        if (! $paymentMethod->mollie_customer_id) {
             /** @var Customer $customer */
             $customer = $this->createCustomer($member->gym, $member->fullName(), $member->email);
             $customerId = $customer->id;
@@ -986,7 +1045,7 @@ class MollieService
         }, 2000);
 
         // Fail-safe check: customer must exist
-        if (!$customer) {
+        if (! $customer) {
             throw new Exception("Failed to create or retrieve Mollie customer for member {$member->id}");
         }
 
@@ -1061,8 +1120,8 @@ class MollieService
                     'description' => '1. Zahlung zur Authorisierung',
                     'metadata' => [
                         'membership_id' => $member->pendingPaidMembership()?->id,
-                        'member_id' => $member->id
-                    ]
+                        'member_id' => $member->id,
+                    ],
                 ];
                 $this->createFirstPayment($member->gym, $customer->id, $paymentData);
             }
@@ -1077,7 +1136,7 @@ class MollieService
                     ->exists();
 
                 // Only pending members may be activated
-                if (!$hasFraudFlag && $member->status === 'pending') {
+                if (! $hasFraudFlag && $member->status === 'pending') {
                     $member->update(['status' => 'active']);
                     app(MemberStatusService::class)->handleStatusChangeActions(
                         $member,
@@ -1092,7 +1151,7 @@ class MollieService
                     'status' => $status,
                     'mollie_customer_id' => $customer->id,
                     'mollie_mandate_id' => $mandateId,
-                    'iban' => ''
+                    'iban' => '',
                 ]);
                 $paymentMethod->activateSepaMandate();
             } else {
@@ -1107,12 +1166,12 @@ class MollieService
 
             // Fail-safe verification: ensure customer is stored in payment method
             $paymentMethod->refresh();
-            if (!$paymentMethod->mollie_customer_id) {
+            if (! $paymentMethod->mollie_customer_id) {
                 throw new Exception("Payment method customer ID not saved for member {$member->id}");
             }
 
             // For mandate types that require synchronous creation, verify mandate exists
-            if (in_array($mandateType, [MandateMethod::DIRECTDEBIT, MandateMethod::PAYPAL]) && !$mandateId && !$mandate) {
+            if (in_array($mandateType, [MandateMethod::DIRECTDEBIT, MandateMethod::PAYPAL]) && ! $mandateId && ! $mandate) {
                 Log::warning('Mandate was dispatched to queue for asynchronous creation', [
                     'member_id' => $member->id,
                     'customer_id' => $customer->id,
@@ -1126,7 +1185,7 @@ class MollieService
             DB::rollback();
 
             // Log the error for debugging
-            Log::error('Handling of mollie payment method failed: ' . $e->getMessage(), [
+            Log::error('Handling of mollie payment method failed: '.$e->getMessage(), [
                 'member_id' => $member->id,
                 'customer_id' => $customer->id ?? null,
                 'payment_method_id' => $paymentMethod->id,
@@ -1143,10 +1202,10 @@ class MollieService
     public function activateMolliePaymentMethod(Gym $gym, string $memberId, string $type): ?PaymentMethod
     {
         $paymentMethod = PaymentMethod::where('member_id', $memberId)
-            ->where('type', 'mollie_' . str_replace('mollie_', '', $type))
+            ->where('type', 'mollie_'.str_replace('mollie_', '', $type))
             ->first();
 
-        if (!$paymentMethod) {
+        if (! $paymentMethod) {
             return null;
         }
 
@@ -1169,7 +1228,7 @@ class MollieService
      */
     protected function mapMollieStatus(string $mollieStatus): string
     {
-        return match($mollieStatus) {
+        return match ($mollieStatus) {
             'open' => 'pending',
             'canceled' => 'canceled',
             'pending' => 'pending',
@@ -1213,7 +1272,7 @@ class MollieService
             if ($invoice && $invoice->status !== 'paid') {
                 $invoice->update([
                     'status' => 'paid',
-                    'paid_date' => now()
+                    'paid_date' => now(),
                 ]);
             }
         }
@@ -1246,7 +1305,7 @@ class MollieService
         if ($amount) {
             $refundData['amount'] = [
                 'currency' => $molliePayment->amount->currency,
-                'value' => number_format($amount, 2, '.', '')
+                'value' => number_format($amount, 2, '.', ''),
             ];
         }
 
@@ -1270,6 +1329,7 @@ class MollieService
     /**
      * Check if payment is refundable
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function isRefundable(Gym $gym, string $paymentId): bool
     {
         $molliePayment = $this->getPayment($gym, $paymentId);
@@ -1280,6 +1340,7 @@ class MollieService
     /**
      * Get payment statistics for Gym
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getPaymentStatistics(Gym $gym, ?Carbon $from = null, ?Carbon $to = null): array
     {
         $query = Payment::where('gym_id', $gym->id);
@@ -1301,7 +1362,7 @@ class MollieService
             'failed_payments' => $payments->where('status', 'failed')->count(),
             'pending_payments' => $payments->where('status', 'pending')->count(),
             'success_rate' => $payments->count() > 0 ?
-                round(($payments->where('status', 'paid')->count() / $payments->count()) * 100, 2) : 0
+                round(($payments->where('status', 'paid')->count() / $payments->count()) * 100, 2) : 0,
         ];
     }
 
@@ -1313,6 +1374,24 @@ class MollieService
         $client = $this->initializeClient($gym);
 
         return $client->payments->get($paymentId)->chargebacks();
+    }
+
+    /**
+     * Determine the Mollie chargeback fee based on the payment method and reason code.
+     *
+     * Mollie charges by reason code, not by webhook type: a failed direct debit
+     * without MD06 can still arrive as a chargeback once it has been settled.
+     */
+    public function getChargebackFee(?string $method, ?string $reasonCode): float
+    {
+        $reasonCode = $reasonCode !== null ? strtoupper(trim($reasonCode)) : null;
+
+        return match (true) {
+            $method === 'creditcard' => self::CHARGEBACK_FEE_CREDITCARD,
+            $method === 'directdebit' && $reasonCode === self::SEPA_REASON_CODE_REVERSAL => self::CHARGEBACK_FEE_DIRECTDEBIT_REVERSAL,
+            $method === 'directdebit' && ! empty($reasonCode) => self::CHARGEBACK_FEE_DIRECTDEBIT_FAILED,
+            default => self::CHARGEBACK_FEE_UNKNOWN,
+        };
     }
 
     /**
@@ -1328,6 +1407,7 @@ class MollieService
     /**
      * Check if payment has chargebacks
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.50')]
     public function hasChargebacks(Gym $gym, string $paymentId): bool
     {
         $chargebacks = $this->getChargebacks($gym, $paymentId);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Members\MemberIndexRequest;
 use App\Models\FraudCheck;
 use App\Models\Gym;
 use App\Models\Member;
@@ -12,17 +13,23 @@ use App\Models\Membership;
 use App\Models\MembershipPlan;
 use App\Models\MemberStatusHistory;
 use App\Models\PaymentMethod;
+use App\Models\SavedFilter;
 use App\Models\User;
+use App\Rules\MaxAge;
+use App\Services\MemberFilterFields;
+use App\Services\MemberListService;
 use App\Services\MemberService;
 use App\Services\MemberStatusService;
+use App\Services\NfcTagService;
 use App\Services\PaymentService;
+use App\Services\SavedFilterService;
 use App\Services\StaffCheckInService;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
@@ -34,191 +41,42 @@ class MemberController extends Controller
     use AuthorizesRequests;
 
     /**
-     * Display a listing of the members.
+     * Rows per page of the member's check-in history, both for the initial
+     * server-side render and for every "Weitere laden" request.
      */
-    public function index(Request $request)
+    public const CHECKINS_PAGE_SIZE = 10;
+
+    /**
+     * Display the filterable listing of the members.
+     */
+    public function index(MemberIndexRequest $request, MemberListService $memberList, MemberFilterFields $filterFields, SavedFilterService $savedFilters)
     {
-        /** @var User $auth */
-        $user = Auth::user();
+        $user = $request->user();
+        $gym = $user->currentGym;
+        $definition = $memberList->definition($gym, $request->validated('filter'));
+        $sortBy = $request->validated('sortBy') ?? 'member_number';
+        $sortDirection = $request->validated('sortDirection') ?? 'asc';
+        $perPage = $request->perPage();
 
-        $query = Member::query()
-            ->with(['user', 'gym'])
-            ->where('gym_id', $user->current_gym_id)
-            ->addSelect(['members.*'])
-            ->selectSub(
-                'SELECT COALESCE(SUM(ABS(cb.amount)), 0) FROM payments cb WHERE cb.member_id = members.id AND cb.status = \'chargeback\' AND NOT EXISTS (SELECT 1 FROM payments settlement WHERE settlement.notes = cb.mollie_payment_id AND settlement.status = \'paid\')',
-                'outstanding_balance'
-            );
-
-        // Search functionality
-        if ($request->filled('search')) {
-            $search = mb_strtolower($request->search);
-            $query->where(function ($q) use ($search) {
-                $q->whereRaw('LOWER(first_name) like ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(last_name) like ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(email) like ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(member_number) like ?', ["%{$search}%"])
-                    ->orWhereRaw('LOWER(notes) like ?', ["%{$search}%"]);
-            });
+        if ($request->filled('perPage')) {
+            Cookie::queue(MemberListService::PER_PAGE_COOKIE, (string) $perPage, MemberListService::PER_PAGE_COOKIE_MINUTES);
         }
-
-        // Status filter
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-
-        // Filter: nur Mitglieder mit offenen Posten
-        if ($request->boolean('outstandingBalance')) {
-            $query->hasOutstandingBalance();
-        }
-
-        // Sorting logic
-        $sortBy = $request->get('sortBy', 'member_number');
-        $sortDirection = $request->get('sortDirection', 'asc');
-
-        // Validate sort parameters
-        $allowedSortColumns = ['name', 'member_number', 'last_check_in', 'contract_end_date'];
-        $allowedDirections = ['asc', 'desc'];
-
-        if (! in_array($sortBy, $allowedSortColumns)) {
-            $sortBy = 'member_number';
-        }
-
-        if (! in_array($sortDirection, $allowedDirections)) {
-            $sortDirection = 'asc';
-        }
-
-        // Apply sorting based on column using database-agnostic approach
-        switch ($sortBy) {
-            case 'name':
-                $query->orderBy('first_name', $sortDirection)
-                    ->orderBy('last_name', $sortDirection);
-                break;
-            case 'member_number':
-                $query->orderBy('member_number', $sortDirection);
-                break;
-            case 'last_check_in':
-                // Load members with their last check-in and sort in PHP for database compatibility
-                $members = $query->with(['checkIns' => function ($q) {
-                    $q->orderBy('check_in_time', 'desc')->limit(1);
-                }])->get();
-
-                // Sort by last check-in time
-                $members = $members->sort(function ($a, $b) use ($sortDirection) {
-                    $aTime = $a->checkIns->first()?->check_in_time;
-                    $bTime = $b->checkIns->first()?->check_in_time;
-
-                    // Handle nulls - put them at the end regardless of sort direction
-                    if ($aTime === null && $bTime === null) {
-                        return 0;
-                    }
-                    if ($aTime === null) {
-                        return 1;
-                    }
-                    if ($bTime === null) {
-                        return -1;
-                    }
-
-                    if ($sortDirection === 'desc') {
-                        return $bTime <=> $aTime;
-                    } else {
-                        return $aTime <=> $bTime;
-                    }
-                });
-
-                // Convert back to paginated collection
-                $perPage = 15;
-                $currentPage = request()->get('page', 1);
-                $offset = ($currentPage - 1) * $perPage;
-                $total = $members->count();
-
-                $members = $members->slice($offset, $perPage)->values();
-
-                // Create a manual paginator
-                $members = new LengthAwarePaginator(
-                    $members,
-                    $total,
-                    $perPage,
-                    $currentPage,
-                    ['path' => request()->url(), 'pageName' => 'page']
-                );
-                $members->withQueryString();
-                break;
-            case 'contract_end_date':
-                // Load members with their active membership and sort in PHP for database compatibility
-                $members = $query->with(['memberships' => function ($q) {
-                    $q->where('status', 'active')->orderBy('cancellation_date', 'desc')->limit(1);
-                }])->get();
-
-                // Sort by contract end date (cancellation_date)
-                $members = $members->sort(function ($a, $b) use ($sortDirection) {
-                    $aDate = $a->memberships->first()?->cancellation_date;
-                    $bDate = $b->memberships->first()?->cancellation_date;
-
-                    // Handle nulls - put them at the end regardless of sort direction
-                    if ($aDate === null && $bDate === null) {
-                        return 0;
-                    }
-                    if ($aDate === null) {
-                        return 1;
-                    }
-                    if ($bDate === null) {
-                        return -1;
-                    }
-
-                    if ($sortDirection === 'desc') {
-                        return $bDate <=> $aDate;
-                    } else {
-                        return $aDate <=> $bDate;
-                    }
-                });
-
-                // Convert back to paginated collection
-                $perPage = 15;
-                $currentPage = request()->get('page', 1);
-                $offset = ($currentPage - 1) * $perPage;
-                $total = $members->count();
-
-                $members = $members->slice($offset, $perPage)->values();
-
-                // Create a manual paginator
-                $members = new LengthAwarePaginator(
-                    $members,
-                    $total,
-                    $perPage,
-                    $currentPage,
-                    ['path' => request()->url(), 'pageName' => 'page']
-                );
-                $members->withQueryString();
-                break;
-            default:
-                $query->orderBy('member_number', 'asc');
-                break;
-        }
-
-        // Only paginate if we haven't already done manual pagination above
-        if (! in_array($sortBy, ['last_check_in', 'contract_end_date'])) {
-            $members = $query->paginate(15)->withQueryString();
-        }
-
-        // Add additional data to each member
-        $members->getCollection()->transform(function ($member) {
-            $member->last_check_in = $member->last_check_in;
-            $member->contract_end_date = $member->activeMembership()?->cancellation_date;
-            $member->outstanding_balance = $member->outstanding_balance ? (float) $member->outstanding_balance : null;
-            $member->can_delete = $member->canBeDeleted();
-            if (! $member->can_delete) {
-                $deleteBlockInfo = $member->getDeleteBlockReason();
-                $member->delete_block_reason = $deleteBlockInfo['reason'] ?? 'Löschen nicht möglich';
-                $member->delete_block_type = $deleteBlockInfo['type'] ?? 'unknown';
-            }
-
-            return $member;
-        });
 
         return Inertia::render('Members/Index', [
-            'members' => $members,
-            'filters' => $request->only(['search', 'status', 'sortBy', 'sortDirection', 'outstandingBalance']),
+            'members' => $memberList->paginate($gym, $definition, $sortBy, $sortDirection, $perPage),
+            'filter' => $definition->toArray(),
+            'sorting' => ['sortBy' => $sortBy, 'sortDirection' => $sortDirection],
+            'perPage' => $perPage,
+            'perPageOptions' => MemberListService::PER_PAGE_OPTIONS,
+            // Closures: skipped on partial reloads while filtering.
+            'filterFields' => fn () => $filterFields->schema($gym),
+            'savedFilters' => fn () => $savedFilters->forContext($gym, SavedFilter::CONTEXT_MEMBERS),
+            // The unfiltered total counts as a statistic and stays hidden from staff.
+            'memberCount' => fn () => $user->can('viewStatistics', Member::class)
+                ? Member::where('gym_id', $gym->id)->count()
+                : null,
+            'canViewStatistics' => $user->can('viewStatistics', Member::class),
+            'canExport' => $user->can('export', Member::class),
         ]);
     }
 
@@ -270,7 +128,7 @@ class MemberController extends Controller
 
         // Basis-Validierungsregeln (für alle Mitglieder)
         $rules = [
-            'salutation' => ['required', Rule::in(['Herr', 'Frau', 'Divers'])],
+            'salutation' => ['nullable', Rule::in(['Herr', 'Frau', 'Divers'])],
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255',
@@ -279,7 +137,7 @@ class MemberController extends Controller
                     ->whereNull('deleted_at'),
             ],
             'phone' => ['nullable', 'string', 'max:20'],
-            'birth_date' => ['nullable', 'date'],
+            'birth_date' => ['nullable', 'date', new MaxAge],
             'custom_member_number' => [
                 'nullable',
                 'string',
@@ -293,7 +151,7 @@ class MemberController extends Controller
             'city' => ['nullable', 'string', 'max:100'],
             'postal_code' => ['nullable', 'string', 'max:20'],
             'country' => ['nullable', 'string', 'max:100'],
-            'status' => ['required', Rule::in(['active', 'inactive', 'paused', 'overdue', 'pending'])],
+            'status' => ['required', Rule::in(['active', 'inactive', 'paused', 'overdue', 'pending', 'extern'])],
             'notes' => ['nullable', 'string'],
             'emergency_contact_name' => ['nullable', 'string', 'max:255'],
             'emergency_contact_phone' => ['nullable', 'string', 'max:20'],
@@ -468,10 +326,16 @@ class MemberController extends Controller
             'paymentMethods',
             'payments.chargebacks',
             'payments.refunds',
+            // Needed for the is_within_pause flag on each payment
+            'payments.membership',
+            // The visited location is loaded alongside, so the check-ins tab can
+            // mark visits at another location of the organisation as such.
             'checkIns' => function ($query) {
-                $query->latest()->take(10);
+                $query->with('gym:id,name,display_name')
+                    ->latest()
+                    ->take(self::CHECKINS_PAGE_SIZE);
             },
-            'accessConfig',
+            'accessConfig.additionalNfcTags',
             'devices',
             // Access history of the "Zugänge" tab. service_name is an accessor
             // and has to be appended explicitly to reach the frontend.
@@ -500,6 +364,10 @@ class MemberController extends Controller
 
         // Zugangshistorie für das Frontend aufbereiten.
         $totalAccessLogs = MemberAccessLog::where('member_id', $member->id)->count();
+
+        // Only the newest check-ins are loaded, so the tab badge needs the full
+        // count separately.
+        $totalCheckIns = $member->checkIns()->count();
 
         $member->setRelation('access_logs',
             $member->accessLogs->map(fn ($log) => $log->toHistoryEntry())
@@ -605,6 +473,8 @@ class MemberController extends Controller
             'fraudCheck' => $fraudCheck,
             // Drives the "Weitere laden" button of the access history.
             'accessLogsTotal' => $totalAccessLogs,
+            // Drives the badge on the check-ins tab.
+            'checkInsTotal' => $totalCheckIns,
         ]);
     }
 
@@ -626,7 +496,7 @@ class MemberController extends Controller
                     ->where('gym_id', $member->gym_id)
                     ->whereNull('deleted_at'),
             ],
-            'salutation' => ['required', Rule::in(['Herr', 'Frau', 'Divers'])],
+            'salutation' => ['nullable', Rule::in(['Herr', 'Frau', 'Divers'])],
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255',
@@ -636,7 +506,7 @@ class MemberController extends Controller
                     ->whereNull('deleted_at'),
             ],
             'phone' => ['nullable', 'string', 'max:20'],
-            'birth_date' => ['nullable', 'date'],
+            'birth_date' => ['nullable', 'date', new MaxAge],
             'address' => ['nullable', 'string', 'max:255'],
             'address_addition' => ['nullable', 'string', 'max:255'],
             'city' => ['nullable', 'string', 'max:100'],
@@ -664,7 +534,7 @@ class MemberController extends Controller
         $this->authorize('update', $member);
 
         $validated = $request->validate([
-            'status' => ['required', Rule::in(['active', 'inactive', 'paused', 'overdue', 'pending'])],
+            'status' => ['required', Rule::in(['active', 'inactive', 'paused', 'overdue', 'pending', 'extern'])],
             'reason' => ['nullable', 'string', 'max:500'],
             'previous_status' => ['nullable', 'string'], // Für Frontend-Validierung
         ]);
@@ -905,7 +775,7 @@ class MemberController extends Controller
     /**
      * Enhanced destroy method with validation
      */
-    public function destroy(Member $member)
+    public function destroy(Member $member, NfcTagService $nfcTags)
     {
         $this->authorize('delete', $member);
 
@@ -938,6 +808,10 @@ class MemberController extends Controller
                     'member_data' => $member->only(['member_number', 'email']),
                 ],
             ]);
+
+            // The soft delete keeps the access configuration, so the member's
+            // NFC tags are released explicitly for reuse by other members.
+            $nfcTags->releaseAll($member, $user);
 
             $member->delete();
 
@@ -1050,10 +924,31 @@ class MemberController extends Controller
 
         $result = $checkinService->toggle($gym, $member, $user);
 
-        // 'message' rather than 'success': that is the session key
-        // HandleInertiaRequests shares as flash.message, which AppLayout turns
-        // into a toast. A 'success' key never reaches the frontend.
-        return back()->with('message', $result['message']);
+        return back()->with('success', $result['message']);
+    }
+
+    /**
+     * One page of the member's check-in history, for the "Weitere laden" button
+     * of the check-ins tab.
+     */
+    public function checkIns(Member $member)
+    {
+        $this->authorize('view', $member);
+
+        $checkIns = $member->checkIns()
+            ->with('gym:id,name,display_name')
+            ->latest()
+            ->paginate(self::CHECKINS_PAGE_SIZE);
+
+        // The rows carry the same shape the member page renders initially, so
+        // the frontend can simply append them to its list.
+        return response()->json([
+            'data' => $checkIns->getCollection()->values(),
+            'current_page' => $checkIns->currentPage(),
+            'last_page' => $checkIns->lastPage(),
+            'total' => $checkIns->total(),
+            'has_more' => $checkIns->hasMorePages(),
+        ]);
     }
 
     /**
@@ -1161,11 +1056,20 @@ class MemberController extends Controller
                 : null;
             $paymentService->createPendingPayment($member, $membership, $defaultPaymentMethod, $billingAnchorDate);
 
+            // The membership now governs the access period, so a standing guest access
+            // would silently keep granting unlimited entry beyond it.
+            $guestAccessRevoked = $member->hasGuestAccess();
+            if ($guestAccessRevoked) {
+                $member->revokeGuestAccess();
+            }
+
             DB::commit();
 
             // Vertrag wird erst bei Aktivierung der Mitgliedschaft generiert (MembershipActivated Event)
 
-            return back()->with('success', 'Mitgliedschaft wurde erfolgreich erstellt.');
+            return back()->with('success', $guestAccessRevoked
+                ? 'Mitgliedschaft wurde erfolgreich erstellt. Der Gastzugang wurde entzogen.'
+                : 'Mitgliedschaft wurde erfolgreich erstellt.');
 
         } catch (Exception $e) {
             DB::rollBack();

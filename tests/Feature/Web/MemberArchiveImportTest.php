@@ -6,6 +6,7 @@ use App\Models\Addon;
 use App\Models\Gym;
 use App\Models\Member;
 use App\Models\MemberAccessConfig;
+use App\Models\MemberNfcTag;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
 use App\Models\PaymentMethod;
@@ -135,10 +136,406 @@ class MemberArchiveImportTest extends TestCase
         $booked = $membership->addons()->where('addons.id', $addon->id)->first();
         $this->assertSame('2023-02-01', $booked->pivot->booked_at);
 
-        // The member card keeps working at the scanner.
+        // The member card keeps working at the scanner, converted from the
+        // decimal card number of the export to the hex UID the scanner reads.
         $config = MemberAccessConfig::where('member_id', $member->id)->firstOrFail();
-        $this->assertSame('1000000001', $config->nfc_uid);
+        $this->assertSame('3B9ACA01', $config->nfc_uid);
         $this->assertTrue((bool) $config->nfc_enabled);
+    }
+
+    #[Test]
+    public function it_imports_every_contract_of_a_member_with_its_own_modules(): void
+    {
+        $this->makeMemberFolder('9-103_Multi Vertrag_x', [
+            'rows' => [
+                [
+                    'Mitgliedsnummer' => '9-103',
+                    'Vorname' => 'Multi',
+                    'Nachname' => 'Vertrag',
+                    'E-Mail' => 'multi.vertrag@example.test',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'EGYM-Wellpass',
+                    'Preis' => "monatlich: 29,90\u{00A0}€",
+                    'Vertragsbeginn' => '01.03.2024',
+                    'Bezahlt bis' => '31.12.2099',
+                ],
+                [
+                    'Mitgliedsnummer' => '9-103',
+                    'Typ' => 'Modulvertrag',
+                    'Tarifname' => 'Getränke-Flatrate für Flex-Tarif',
+                    'Preis' => "monatlich: 8,62\u{00A0}€",
+                ],
+                [
+                    'Mitgliedsnummer' => '9-103',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'Home-Tarif',
+                    'Preis' => "monatlich: 39,95\u{00A0}€",
+                    'Vertragsbeginn' => '01.01.2023',
+                    'Bezahlt bis' => '31.12.2099',
+                ],
+                [
+                    'Mitgliedsnummer' => '9-103',
+                    'Typ' => 'Modulvertrag',
+                    'Tarifname' => 'Getränke-Flatrate für Home-Tarif',
+                    'Preis' => "monatlich: 9,90\u{00A0}€",
+                ],
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        $this->assertSame([], $stats['errors']);
+        $this->assertSame(1, $stats['members_created']);
+        $this->assertSame(2, $stats['memberships_created']);
+        $this->assertSame(2, $stats['plans_created']);
+        $this->assertSame(2, $stats['addons_created']);
+        $this->assertSame(2, $stats['addons_booked']);
+
+        $member = Member::where('gym_id', $this->gym->id)->firstOrFail();
+
+        // The member joined with their oldest contract, not with the one that
+        // happens to come first in the sheet.
+        $this->assertSame('2023-01-01', $member->joined_date->toDateString());
+
+        $memberships = Membership::where('member_id', $member->id)
+            ->with('membershipPlan')
+            ->get()
+            ->keyBy(fn ($membership) => $membership->membershipPlan->name);
+
+        $this->assertSame(
+            ['EGYM-Wellpass', 'Home-Tarif'],
+            $memberships->keys()->sort()->values()->all()
+        );
+
+        // Every module is booked on the contract it belongs to.
+        $wellpassAddons = $memberships['EGYM-Wellpass']->addons()->pluck('addons.name')->all();
+        $homeAddons = $memberships['Home-Tarif']->addons()->pluck('addons.name')->all();
+
+        $this->assertSame(['Getränke-Flatrate für Flex-Tarif'], $wellpassAddons);
+        $this->assertSame(['Getränke-Flatrate für Home-Tarif'], $homeAddons);
+    }
+
+    #[Test]
+    public function it_keeps_a_member_active_while_one_of_several_contracts_runs(): void
+    {
+        $this->makeMemberFolder('9-105_Teil Gekuendigt_x', [
+            'rows' => [
+                [
+                    'Mitgliedsnummer' => '9-105',
+                    'Vorname' => 'Teil',
+                    'Nachname' => 'Gekuendigt',
+                    'E-Mail' => 'teil.gekuendigt@example.test',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'EGYM-Wellpass',
+                    'Preis' => "monatlich: 29,90\u{00A0}€",
+                    'Vertragsbeginn' => '01.03.2024',
+                    'Gekündigt zum' => '31.01.2025',
+                    'Gekündigt am' => '30.11.2024',
+                ],
+                [
+                    'Mitgliedsnummer' => '9-105',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'Home-Tarif',
+                    'Preis' => "monatlich: 39,95\u{00A0}€",
+                    'Vertragsbeginn' => '01.01.2023',
+                    'Bezahlt bis' => '31.12.2099',
+                ],
+            ],
+            'bank_accounts' => [[
+                'accountHolder' => 'Teil Gekuendigt',
+                'iban' => 'DE02120300000000202051',
+                'bic' => 'BANKDEFFXXX',
+                'bankName' => 'Testbank',
+                'endDate' => null,
+                'sepaMandateDtos' => [[
+                    'sepaMandateStatus' => 'CONFIRMED',
+                    'referenceNumber' => 'REF-200005',
+                    'mandateGivenDate' => '2023-01-01',
+                    'mandateWithdrawnDate' => null,
+                ]],
+            ]],
+        ]);
+
+        $this->importService()->import($this->gym->id, $this->folders());
+
+        $member = Member::where('gym_id', $this->gym->id)->firstOrFail();
+
+        // One cancelled contract does not end the membership as a whole.
+        $this->assertSame('active', $member->status);
+
+        $statuses = Membership::where('member_id', $member->id)
+            ->pluck('status')
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(['active', 'expired'], $statuses);
+
+        // The mandate stays collectable for the contract that keeps running.
+        $paymentMethod = PaymentMethod::where('member_id', $member->id)->firstOrFail();
+        $this->assertSame('active', $paymentMethod->status);
+        $this->assertSame('active', $paymentMethod->sepa_mandate_status);
+    }
+
+    #[Test]
+    public function it_archives_a_member_whose_contracts_have_all_ended(): void
+    {
+        $this->makeMemberFolder('9-106_Alle Beendet_x', [
+            'rows' => [
+                [
+                    'Mitgliedsnummer' => '9-106',
+                    'Vorname' => 'Alle',
+                    'Nachname' => 'Beendet',
+                    'E-Mail' => 'alle.beendet@example.test',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'EGYM-Wellpass',
+                    'Preis' => "monatlich: 29,90\u{00A0}€",
+                    'Vertragsbeginn' => '01.03.2024',
+                    'Gekündigt zum' => '31.01.2025',
+                ],
+                [
+                    'Mitgliedsnummer' => '9-106',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'Home-Tarif',
+                    'Preis' => "monatlich: 39,95\u{00A0}€",
+                    'Vertragsbeginn' => '01.01.2023',
+                    'Vertragsende' => '28.02.2025',
+                ],
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        $member = Member::where('gym_id', $this->gym->id)->firstOrFail();
+
+        $this->assertSame('inactive', $member->status);
+        $this->assertSame(2, $stats['memberships_created']);
+        // Neither contract may be charged again after the migration.
+        $this->assertSame(0, $stats['payments_created']);
+    }
+
+    #[Test]
+    public function the_analysis_lists_every_contract_of_a_member(): void
+    {
+        $this->makeMemberFolder('9-107_Analyse Multi_x', [
+            'rows' => [
+                [
+                    'Mitgliedsnummer' => '9-107',
+                    'Vorname' => 'Analyse',
+                    'Nachname' => 'Multi',
+                    'E-Mail' => 'analyse.multi@example.test',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'EGYM-Wellpass',
+                    'Preis' => "monatlich: 29,90\u{00A0}€",
+                    'Gekündigt zum' => '31.01.2025',
+                ],
+                [
+                    'Mitgliedsnummer' => '9-107',
+                    'Typ' => 'Vertrag',
+                    'Tarifname' => 'Home-Tarif',
+                    'Preis' => "monatlich: 39,95\u{00A0}€",
+                    'Bezahlt bis' => '31.12.2099',
+                ],
+                [
+                    'Mitgliedsnummer' => '9-107',
+                    'Typ' => 'Modulvertrag',
+                    'Tarifname' => 'Getränke-Flatrate für Home-Tarif',
+                    'Preis' => "monatlich: 9,90\u{00A0}€",
+                ],
+            ],
+        ]);
+
+        $result = $this->importService()->analyse($this->gym->id, $this->folders());
+
+        $this->assertSame(2, $result['stats']['plans_new']);
+        $this->assertSame(1, $result['stats']['modules']);
+
+        $member = $result['members'][0];
+
+        $this->assertSame('EGYM-Wellpass, Home-Tarif', $member['plan_name']);
+        $this->assertSame(69.85, $member['price']);
+        $this->assertSame(['Getränke-Flatrate für Home-Tarif'], $member['modules']);
+
+        // One running contract keeps the membership from being reported as ended.
+        $this->assertFalse($member['membership_ended']);
+        $this->assertNotNull($member['next_charge']);
+    }
+
+    #[Test]
+    public function it_imports_a_free_contract_under_its_own_name(): void
+    {
+        // A free plan already exists, and matching by price alone would put the
+        // Wellpass contract onto it instead of keeping its own name.
+        MembershipPlan::factory()->create([
+            'gym_id' => $this->gym->id,
+            'name' => 'Gratis-Testzeitraum',
+            'price' => 0,
+        ]);
+
+        $this->makeMemberFolder('9-108_Gratis Wellpass_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '9-108',
+                'Vorname' => 'Gratis',
+                'Nachname' => 'Wellpass',
+                'E-Mail' => 'gratis.wellpass@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'EGYM-Wellpass',
+                'Preis' => "monatlich: 0,00\u{00A0}€",
+                'Vertragsbeginn' => '01.03.2024',
+                'Bezahlt bis' => '31.12.2099',
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        $this->assertSame([], $stats['errors']);
+        $this->assertSame(1, $stats['memberships_created']);
+        $this->assertSame(1, $stats['plans_created']);
+
+        $member = Member::where('gym_id', $this->gym->id)->firstOrFail();
+        $membership = Membership::where('member_id', $member->id)->firstOrFail();
+
+        $this->assertSame('EGYM-Wellpass', $membership->membershipPlan->name);
+        $this->assertSame('0.00', (string) $membership->membershipPlan->price);
+
+        // Nothing is collected for a free membership.
+        $this->assertSame(0, $stats['payments_created']);
+        $this->assertSame('active', $member->status);
+    }
+
+    #[Test]
+    public function it_does_not_match_a_named_contract_to_a_plan_of_the_same_price(): void
+    {
+        // The gym already sells a different tariff at the same price, which
+        // must not swallow the contract just because the amounts are equal.
+        $other = MembershipPlan::factory()->create([
+            'gym_id' => $this->gym->id,
+            'name' => 'Studenten-Tarif',
+            'price' => 29.90,
+        ]);
+
+        $this->makeMemberFolder('9-111_Gleicher Preis_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '9-111',
+                'Vorname' => 'Gleicher',
+                'Nachname' => 'Preis',
+                'E-Mail' => 'gleicher.preis@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'EGYM-Wellpass',
+                'Preis' => "monatlich: 29,90\u{00A0}€",
+                'Vertragsbeginn' => '01.03.2024',
+                'Bezahlt bis' => '31.12.2099',
+            ],
+        ]);
+
+        $analysis = $this->importService()->analyse($this->gym->id, $this->folders());
+
+        $this->assertSame(0, $analysis['stats']['plans_matched']);
+        $this->assertSame(1, $analysis['stats']['plans_new']);
+        $this->assertFalse($analysis['members'][0]['plan_matched']);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        $this->assertSame([], $stats['errors']);
+        $this->assertSame(1, $stats['plans_created']);
+
+        $member = Member::where('gym_id', $this->gym->id)->firstOrFail();
+        $membership = Membership::where('member_id', $member->id)->firstOrFail();
+
+        $this->assertNotSame($other->id, $membership->membership_plan_id);
+        $this->assertSame('EGYM-Wellpass', $membership->membershipPlan->name);
+    }
+
+    #[Test]
+    public function it_reports_a_named_contract_without_matching_plan_when_plans_are_not_created(): void
+    {
+        MembershipPlan::factory()->create([
+            'gym_id' => $this->gym->id,
+            'name' => 'Studenten-Tarif',
+            'price' => 29.90,
+        ]);
+
+        $this->makeMemberFolder('9-112_Kein Tarif_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '9-112',
+                'Vorname' => 'Kein',
+                'Nachname' => 'Tarif',
+                'E-Mail' => 'kein.tarif@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'EGYM-Wellpass',
+                'Preis' => "monatlich: 29,90\u{00A0}€",
+                'Vertragsbeginn' => '01.03.2024',
+                'Bezahlt bis' => '31.12.2099',
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders(), null, false);
+
+        $this->assertSame(0, $stats['memberships_created']);
+        $this->assertSame(0, $stats['plans_created']);
+        $this->assertCount(1, $stats['errors']);
+        $this->assertStringContainsString('EGYM-Wellpass', json_encode($stats['errors'], JSON_UNESCAPED_UNICODE));
+    }
+
+    #[Test]
+    public function it_imports_a_contract_without_a_price_as_a_free_plan(): void
+    {
+        $this->makeMemberFolder('9-109_Ohne Preis_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '9-109',
+                'Vorname' => 'Ohne',
+                'Nachname' => 'Preis',
+                'E-Mail' => 'ohne.preis@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'EGYM-Wellpass',
+                'Preis' => '',
+                'Vertragsbeginn' => '01.03.2024',
+                'Bezahlt bis' => '31.12.2099',
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        // Previously this threw "Kein Tarif gefunden" and skipped the member.
+        $this->assertSame([], $stats['errors']);
+        $this->assertSame(1, $stats['members_created']);
+        $this->assertSame(1, $stats['memberships_created']);
+
+        $plan = MembershipPlan::where('gym_id', $this->gym->id)->firstOrFail();
+        $this->assertSame('EGYM-Wellpass', $plan->name);
+        $this->assertSame('0.00', (string) $plan->price);
+    }
+
+    #[Test]
+    public function it_still_reuses_an_existing_plan_of_the_same_name_when_free(): void
+    {
+        $existing = MembershipPlan::factory()->create([
+            'gym_id' => $this->gym->id,
+            'name' => 'EGYM-Wellpass',
+            'price' => 0,
+        ]);
+
+        $this->makeMemberFolder('9-110_Bekannt Gratis_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '9-110',
+                'Vorname' => 'Bekannt',
+                'Nachname' => 'Gratis',
+                'E-Mail' => 'bekannt.gratis@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'EGYM-Wellpass',
+                'Preis' => "monatlich: 0,00\u{00A0}€",
+                'Bezahlt bis' => '31.12.2099',
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        $this->assertSame(0, $stats['plans_created']);
+
+        $member = Member::where('gym_id', $this->gym->id)->firstOrFail();
+        $membership = Membership::where('member_id', $member->id)->firstOrFail();
+
+        $this->assertSame($existing->id, $membership->membership_plan_id);
     }
 
     #[Test]
@@ -541,6 +938,39 @@ class MemberArchiveImportTest extends TestCase
     }
 
     #[Test]
+    public function it_imports_several_member_cards_as_primary_and_additional_tags(): void
+    {
+        // Already assigned to another member, so it must be skipped.
+        $other = Member::factory()->create(['gym_id' => $this->gym->id]);
+        MemberAccessConfig::create(['member_id' => $other->id, 'nfc_uid' => '3B9ACA02', 'nfc_enabled' => true]);
+
+        $this->makeMemberFolder('9-104_Card Test_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '9-104',
+                'Vorname' => 'Card',
+                'Nachname' => 'Test',
+                'E-Mail' => 'card.test@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'Basis',
+                'Preis' => "monatlich: 20,00\u{00A0}€",
+                'Mitgliedskarte' => '1000000001, 1000000002, 8426334',
+            ],
+        ]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders());
+
+        $this->assertSame([], $stats['errors']);
+
+        $member = Member::where('email', 'card.test@example.test')->firstOrFail();
+        $config = MemberAccessConfig::where('member_id', $member->id)->firstOrFail();
+
+        $this->assertSame('3B9ACA01', $config->nfc_uid);
+        $this->assertTrue((bool) $config->nfc_enabled);
+        $this->assertSame(['80935E00'], $config->additionalNfcTags()->pluck('uid')->all());
+        $this->assertSame(1, MemberNfcTag::count());
+    }
+
+    #[Test]
     public function it_takes_over_the_account_balance_as_credit(): void
     {
         $this->makeMemberFolder('9-102_Credit Test_x', [
@@ -780,6 +1210,72 @@ class MemberArchiveImportTest extends TestCase
     }
 
     #[Test]
+    public function it_deletes_the_existing_members_of_the_gym_before_the_import_when_requested(): void
+    {
+        $this->makeMemberFolder('2-1_New Member_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '2-1',
+                'Vorname' => 'New',
+                'Nachname' => 'Member',
+                'E-Mail' => 'new.member@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'Flex-Tarif',
+                'Preis' => "monatlich: 29,90\u{00A0}€",
+                'Vertragsbeginn' => '01.01.2025',
+                'Bezahlt bis' => '30.09.2026',
+            ],
+        ]);
+
+        $existing = Member::factory()->create(['gym_id' => $this->gym->id]);
+        $otherGym = Gym::factory()->create();
+        $foreign = Member::factory()->create(['gym_id' => $otherGym->id]);
+
+        $stats = $this->importService()->import(
+            $this->gym->id,
+            $this->folders(),
+            '2026-10-01',
+            true,
+            true
+        );
+
+        $this->assertSame([], $stats['errors']);
+        $this->assertSame(1, $stats['deleted']['members']);
+        $this->assertSame(1, $stats['members_created']);
+
+        $this->assertNull(Member::withTrashed()->find($existing->id));
+        $this->assertSame(['New'], Member::where('gym_id', $this->gym->id)->pluck('first_name')->all());
+
+        // Members of other gyms are never touched.
+        $this->assertNotNull(Member::find($foreign->id));
+    }
+
+    #[Test]
+    public function it_keeps_the_existing_members_by_default(): void
+    {
+        $this->makeMemberFolder('2-2_Another Member_x', [
+            'primary' => [
+                'Mitgliedsnummer' => '2-2',
+                'Vorname' => 'Another',
+                'Nachname' => 'Member',
+                'E-Mail' => 'another.member@example.test',
+                'Typ' => 'Vertrag',
+                'Tarifname' => 'Flex-Tarif',
+                'Preis' => "monatlich: 29,90\u{00A0}€",
+                'Vertragsbeginn' => '01.01.2025',
+                'Bezahlt bis' => '30.09.2026',
+            ],
+        ]);
+
+        $existing = Member::factory()->create(['gym_id' => $this->gym->id]);
+
+        $stats = $this->importService()->import($this->gym->id, $this->folders(), '2026-10-01');
+
+        $this->assertSame([], $stats['deleted']);
+        $this->assertNotNull(Member::find($existing->id));
+        $this->assertSame(2, Member::where('gym_id', $this->gym->id)->count());
+    }
+
+    #[Test]
     public function it_rejects_a_staging_token_that_tries_to_escape_the_upload_directory(): void
     {
         $owner = User::find($this->gym->owner_id);
@@ -790,6 +1286,59 @@ class MemberArchiveImportTest extends TestCase
     }
 
     #[Test]
+    public function it_rejects_an_upload_that_exceeds_the_total_size_limit(): void
+    {
+        $owner = User::find($this->gym->owner_id);
+        $oversized = $this->makeSparseFile('oversized.zip', 101 * 1024 * 1024);
+
+        $this->actingAs($owner)
+            ->postJson(route('data-transfer.upload-archive-chunk'), [
+                'files' => [new UploadedFile($oversized, 'oversized.zip', 'application/zip', null, true)],
+            ])
+            ->assertStatus(422);
+    }
+
+    #[Test]
+    public function it_rejects_chunks_that_only_exceed_the_size_limit_in_sum(): void
+    {
+        $owner = User::find($this->gym->owner_id);
+
+        // Each chunk on its own stays below the limit; only their sum exceeds it.
+        $first = $this->actingAs($owner)->postJson(route('data-transfer.upload-archive-chunk'), [
+            'files' => [
+                new UploadedFile(
+                    $this->makeSparseFile('part-1.bin', 60 * 1024 * 1024),
+                    'akten/part-1.bin',
+                    null,
+                    null,
+                    true
+                ),
+            ],
+        ]);
+
+        $first->assertOk();
+        $token = $first->json('token');
+
+        $this->actingAs($owner)
+            ->postJson(route('data-transfer.upload-archive-chunk'), [
+                'token' => $token,
+                'files' => [
+                    new UploadedFile(
+                        $this->makeSparseFile('part-2.bin', 60 * 1024 * 1024),
+                        'akten/part-2.bin',
+                        null,
+                        null,
+                        true
+                    ),
+                ],
+            ])
+            ->assertStatus(422);
+
+        // The staging directory is discarded so no partial upload is left behind.
+        $this->assertDirectoryDoesNotExist(storage_path('app/tmp/'.$token));
+    }
+
+    #[Test]
     public function it_rejects_an_archive_upload_from_a_user_without_permission(): void
     {
         $outsider = User::factory()->create();
@@ -797,6 +1346,23 @@ class MemberArchiveImportTest extends TestCase
         $this->actingAs($outsider)
             ->postJson(route('data-transfer.upload-archive-chunk'), [])
             ->assertForbidden();
+    }
+
+    /**
+     * Create a sparse file of the given size: the bytes are reported by the
+     * filesystem but barely occupy any disk space, which keeps the size-limit
+     * tests fast.
+     */
+    private function makeSparseFile(string $name, int $bytes): string
+    {
+        $path = $this->root.'/'.$name;
+
+        $handle = fopen($path, 'w');
+        fseek($handle, $bytes - 1);
+        fwrite($handle, "\0");
+        fclose($handle);
+
+        return $path;
     }
 
     private function importService(): MemberArchiveImportService
@@ -828,7 +1394,11 @@ class MemberArchiveImportTest extends TestCase
 
         $rows = [$columns];
 
-        foreach (array_merge([$spec['primary']], $spec['modules'] ?? []) as $row) {
+        // A folder is described either by one contract plus its modules, or by
+        // an explicit list of rows for members holding several contracts.
+        $dataRows = $spec['rows'] ?? array_merge([$spec['primary']], $spec['modules'] ?? []);
+
+        foreach ($dataRows as $row) {
             $rows[] = array_map(fn ($column) => (string) ($row[$column] ?? ''), $columns);
         }
 

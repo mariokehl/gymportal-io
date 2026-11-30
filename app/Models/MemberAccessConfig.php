@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\Aggregator;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,6 +28,10 @@ class MemberAccessConfig extends Model
         'massage_sessions',
         'coffee_flat_enabled',
         'coffee_flat_expiry',
+        'day_pass_enabled',
+        'day_pass_valid_until',
+        'visit_card_enabled',
+        'visit_card_entries',
         'additional_services',
     ];
 
@@ -43,7 +48,13 @@ class MemberAccessConfig extends Model
         'massage_sessions' => 'integer',
         'coffee_flat_enabled' => 'boolean',
         'coffee_flat_expiry' => 'date:Y-m-d',
+        'day_pass_enabled' => 'boolean',
+        'day_pass_valid_until' => 'date:Y-m-d',
+        'visit_card_enabled' => 'boolean',
+        'visit_card_entries' => 'integer',
         'additional_services' => 'array',
+        'aggregator' => Aggregator::class,
+        'aggregator_linked_at' => 'datetime',
     ];
 
     /**
@@ -52,13 +63,20 @@ class MemberAccessConfig extends Model
      */
     protected $hidden = [
         'static_login_code',
+        'guest_pass_token_hash',
     ];
 
     protected $appends = [
         'has_active_services',
         'active_services_count',
         'has_static_login_code',
+        'has_guest_pass',
+        'aggregator_status',
     ];
+
+    public const AGGREGATOR_STATUS_PENDING = 'pending';
+
+    public const AGGREGATOR_STATUS_LINKED = 'linked';
 
     /**
      * Get the member that owns the access configuration
@@ -71,9 +89,18 @@ class MemberAccessConfig extends Model
     /**
      * Get the user who invalidated the QR code
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function qrInvalidatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'qr_code_invalidated_by');
+    }
+
+    /**
+     * Get the additional NFC tags next to the primary nfc_uid
+     */
+    public function additionalNfcTags(): HasMany
+    {
+        return $this->hasMany(MemberNfcTag::class)->orderBy('id');
     }
 
     /**
@@ -92,7 +119,9 @@ class MemberAccessConfig extends Model
         return $this->solarium_enabled ||
                $this->vending_enabled ||
                $this->massage_enabled ||
-               $this->coffee_flat_enabled;
+               $this->coffee_flat_enabled ||
+               $this->day_pass_enabled ||
+               $this->visit_card_enabled;
     }
 
     /**
@@ -120,6 +149,12 @@ class MemberAccessConfig extends Model
         if ($this->coffee_flat_enabled) {
             $count++;
         }
+        if ($this->day_pass_enabled) {
+            $count++;
+        }
+        if ($this->visit_card_enabled) {
+            $count++;
+        }
 
         return $count;
     }
@@ -127,6 +162,11 @@ class MemberAccessConfig extends Model
     /**
      * Expose only whether a static login code exists, never the code itself
      */
+    public function getHasGuestPassAttribute(): bool
+    {
+        return ! empty($this->guest_pass_token_hash);
+    }
+
     public function getHasStaticLoginCodeAttribute(): bool
     {
         return $this->hasStaticLoginCode();
@@ -141,8 +181,44 @@ class MemberAccessConfig extends Model
     }
 
     /**
+     * Link state of the aggregator account: pending until a check-in through
+     * the aggregator confirms it, null without an aggregator.
+     */
+    public function getAggregatorStatusAttribute(): ?string
+    {
+        if (! $this->aggregator) {
+            return null;
+        }
+
+        return $this->aggregator_linked_at
+            ? self::AGGREGATOR_STATUS_LINKED
+            : self::AGGREGATOR_STATUS_PENDING;
+    }
+
+    /**
+     * Badge data for list views and log entries. Leaves out the account id and
+     * the rest of the access configuration, the log also lists members of
+     * other locations.
+     *
+     * @return array{key: string, name: string, status: string}|null
+     */
+    public function aggregatorSummary(): ?array
+    {
+        if (! $this->aggregator) {
+            return null;
+        }
+
+        return [
+            'key' => $this->aggregator->value,
+            'name' => $this->aggregator->label(),
+            'status' => $this->aggregator_status,
+        ];
+    }
+
+    /**
      * Check if NFC is properly configured
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function hasValidNfc(): bool
     {
         return $this->nfc_enabled && ! empty($this->nfc_uid);
@@ -206,14 +282,47 @@ class MemberAccessConfig extends Model
             case 'coffee':
                 return $this->isCoffeeFlatValid();
 
+            case 'day_pass':
+                return $this->day_pass_enabled && $this->isDayPassValid();
+
+            case 'visit_card':
+                return $this->visit_card_enabled && $this->visit_card_entries > 0;
+
             default:
                 return false;
         }
     }
 
     /**
+     * Check if the day pass is valid today. A day pass only grants entry on its date.
+     */
+    public function isDayPassValid(): bool
+    {
+        if (! $this->day_pass_enabled) {
+            return false;
+        }
+
+        if (! $this->day_pass_valid_until) {
+            return false;
+        }
+
+        return $this->day_pass_valid_until->isToday();
+    }
+
+    /**
+     * Check if the day pass is dated to a day after today.
+     */
+    public function isDayPassUpcoming(): bool
+    {
+        return $this->day_pass_enabled
+            && $this->day_pass_valid_until
+            && $this->day_pass_valid_until->isFuture();
+    }
+
+    /**
      * Consume service credits
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function consumeService(string $service, float $amount = 1): bool
     {
         switch ($service) {
@@ -240,6 +349,14 @@ class MemberAccessConfig extends Model
                     return true;
                 }
                 break;
+
+            case 'visit_card':
+                if ($this->visit_card_entries >= $amount) {
+                    $this->decrement('visit_card_entries', $amount);
+
+                    return true;
+                }
+                break;
         }
 
         return false;
@@ -248,6 +365,7 @@ class MemberAccessConfig extends Model
     /**
      * Add service credits
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function addCredit(string $service, float $amount): void
     {
         switch ($service) {
@@ -261,6 +379,10 @@ class MemberAccessConfig extends Model
 
             case 'massage':
                 $this->increment('massage_sessions', $amount);
+                break;
+
+            case 'visit_card':
+                $this->increment('visit_card_entries', $amount);
                 break;
         }
     }
@@ -282,6 +404,14 @@ class MemberAccessConfig extends Model
     }
 
     /**
+     * Scope: Configurations linked to the given aggregator
+     */
+    public function scopeWithAggregator($query, Aggregator $aggregator)
+    {
+        return $query->where('aggregator', $aggregator->value);
+    }
+
+    /**
      * Scope: Members with specific service enabled
      */
     public function scopeWithServiceEnabled($query, string $service)
@@ -295,6 +425,10 @@ class MemberAccessConfig extends Model
                 return $query->where('massage_enabled', true);
             case 'coffee':
                 return $query->where('coffee_flat_enabled', true);
+            case 'day_pass':
+                return $query->where('day_pass_enabled', true);
+            case 'visit_card':
+                return $query->where('visit_card_enabled', true);
             default:
                 return $query;
         }

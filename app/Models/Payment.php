@@ -49,7 +49,39 @@ class Payment extends Model
         'metadata' => 'array',
     ];
 
-    protected $appends = ['status_text', 'status_color', 'payment_method_text'];
+    protected $appends = ['status_text', 'status_color', 'payment_method_text', 'is_within_pause'];
+
+    /**
+     * Whether this payment falls into its membership's pause period.
+     *
+     * Both dates are checked, mirroring the frontend's isScheduledInFuture():
+     * the row is marked as soon as either of them lies inside the pause. Note
+     * that ProcessMembershipPayments deliberately decides on the due date
+     * alone — this is a display hint, not the rule for skipping a charge.
+     *
+     * Returns false unless the membership is already loaded, so serializing a
+     * list of payments never triggers a query per row.
+     */
+    public function getIsWithinPauseAttribute(): bool
+    {
+        if (! $this->relationLoaded('membership')) {
+            return false;
+        }
+
+        $membership = $this->membership;
+
+        if (! $membership) {
+            return false;
+        }
+
+        foreach ([$this->due_date, $this->execution_date] as $date) {
+            if ($date && $membership->isDateWithinPause(Carbon::parse($date))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public function invoice()
     {
@@ -90,6 +122,7 @@ class Payment extends Model
     /**
      * Get the original payment (for refunds/chargebacks linked via transaction_id).
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.50')]
     public function originalPayment()
     {
         return $this->belongsTo(Payment::class, 'transaction_id', 'id');
@@ -98,6 +131,7 @@ class Payment extends Model
     /**
      * Get related payments (refunds/chargebacks) that reference this payment via transaction_id.
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.50')]
     public function relatedPayments()
     {
         return $this->hasMany(Payment::class, 'transaction_id', 'id');
@@ -158,6 +192,15 @@ class Payment extends Model
         ][$this->payment_method] ?? $this->payment_method;
     }
 
+    /**
+     * Limit the query to payments of gyms that are in their trial or have an
+     * active subscription.
+     */
+    public function scopeOfGymsWithActiveAccess($query)
+    {
+        return $query->whereHas('gym', fn ($q) => $q->withActiveAccess());
+    }
+
     public function scopePending($query)
     {
         return $query->where('status', 'pending');
@@ -181,6 +224,24 @@ class Payment extends Model
     public function scopeCanceled($query)
     {
         return $query->where('status', 'canceled');
+    }
+
+    /**
+     * Pending payments the payment run would collect today: the execution
+     * date has been reached, or the due date when no execution date is set.
+     */
+    public function scopeDue($query)
+    {
+        $today = Carbon::today()->toDateString();
+
+        return $query->where('status', 'pending')
+            ->where(function ($q) use ($today) {
+                $q->where('execution_date', '<=', $today)
+                    ->orWhere(function ($q) use ($today) {
+                        $q->whereNull('execution_date')
+                            ->where('due_date', '<=', $today);
+                    });
+            });
     }
 
     public function scopeOverdue($query)
@@ -210,6 +271,7 @@ class Payment extends Model
     /**
      * Check if payment can be canceled
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.5')]
     public function canBeCanceled(): bool
     {
         return $this->status === 'pending';
@@ -218,6 +280,7 @@ class Payment extends Model
     /**
      * Check if payment can be marked as paid
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.5')]
     public function canBeMarkedAsPaid(): bool
     {
         return $this->status === 'pending';
@@ -226,6 +289,7 @@ class Payment extends Model
     /**
      * Check if payment can be refunded
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.5')]
     public function canBeRefunded(): bool
     {
         return $this->status === 'paid';

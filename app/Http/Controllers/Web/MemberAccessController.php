@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Members\UpdateMemberAggregatorRequest;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Mail\MemberAppAccessLink;
 use App\Models\Member;
 use App\Models\MemberAccessConfig;
 use App\Models\MemberAccessLog;
 use App\Models\MemberDevice;
+use App\Services\GuestQrCodeService;
+use App\Services\MemberAggregatorService;
+use App\Services\NfcTagService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +30,7 @@ class MemberAccessController extends Controller
     /**
      * Update member access configuration
      */
-    public function update(Request $request, Member $member)
+    public function update(Request $request, Member $member, NfcTagService $nfcTags)
     {
         $this->authorize('update', $member);
 
@@ -36,22 +40,18 @@ class MemberAccessController extends Controller
             'nfc_uid' => [
                 'nullable',
                 'string',
-                function ($attribute, $value, $fail) use ($member) {
+                function ($attribute, $value, $fail) use ($member, $nfcTags) {
                     if ($value) {
                         // Normalisiere die NFC-ID
-                        $normalized = $this->normalizeCardId($value);
+                        $normalized = $nfcTags->normalizeUid($value);
                         if (! $normalized) {
                             $fail('Die NFC-ID hat ein ungültiges Format.');
 
                             return;
                         }
 
-                        // Prüfe auf Eindeutigkeit
-                        $exists = MemberAccessConfig::where('nfc_uid', $normalized)
-                            ->where('member_id', '!=', $member->id)
-                            ->exists();
-
-                        if ($exists) {
+                        // Unique across primary and additional tags of all members
+                        if ($nfcTags->isTaken($normalized, $member)) {
                             $fail('Diese NFC-ID ist bereits einem anderen Mitglied zugeordnet.');
                         }
                     }
@@ -65,14 +65,18 @@ class MemberAccessController extends Controller
             'massage_sessions' => 'nullable|integer|min:0',
             'coffee_flat_enabled' => 'boolean',
             'coffee_flat_expiry' => 'nullable|date|after:today',
+            'day_pass_enabled' => 'boolean',
+            'day_pass_valid_until' => 'nullable|date',
+            'visit_card_enabled' => 'boolean',
+            'visit_card_entries' => 'nullable|integer|min:0',
         ]);
 
         // Normalisiere NFC-UID vor dem Speichern
         if (isset($validated['nfc_uid']) && $validated['nfc_uid']) {
-            $validated['nfc_uid'] = $this->normalizeCardId($validated['nfc_uid']);
+            $validated['nfc_uid'] = $nfcTags->normalizeUid($validated['nfc_uid']);
         }
 
-        DB::transaction(function () use ($member, $validated) {
+        DB::transaction(function () use ($member, $validated, $nfcTags) {
             $config = MemberAccessConfig::updateOrCreate(
                 ['member_id' => $member->id],
                 $validated
@@ -80,6 +84,12 @@ class MemberAccessController extends Controller
 
             // Log die Änderung
             $this->logAccessConfigChange($member, $config, auth()->user());
+
+            // Only react to an actual removal: enabling NFC without a tag yet
+            // must not switch it right back off.
+            if ($config->wasChanged('nfc_uid')) {
+                $nfcTags->handlePrimaryRemoved($config);
+            }
         });
 
         return back()->with('success', 'Zugangskonfiguration wurde aktualisiert.');
@@ -106,7 +116,8 @@ class MemberAccessController extends Controller
         // Log die Aktion
         MemberAccessLog::create([
             'member_id' => $member->id,
-            'action' => 'qr_invalidated',
+            'action' => MemberAccessLog::ACTION_QR_INVALIDATED,
+            'success' => true,
             'performed_by' => auth()->id(),
             'ip_address' => request()->ip(),
             'user_agent' => request()->userAgent(),
@@ -128,6 +139,11 @@ class MemberAccessController extends Controller
     public function setStaticLoginCode(Request $request, Member $member)
     {
         $this->authorize('update', $member);
+
+        // The member app login ignores static codes of external members.
+        if ($member->isExtern()) {
+            return back()->with('error', 'Für externe Mitglieder kann kein statischer Login-Code festgelegt werden.');
+        }
 
         $validated = $request->validate([
             'static_login_code' => ['required', 'string', 'digits:6'],
@@ -187,6 +203,62 @@ class MemberAccessController extends Controller
     }
 
     /**
+     * Revoke the guest's wallet pass, e.g. when the phone was lost or the code
+     * was passed on. The guest can add a new pass in the guest app.
+     */
+    public function revokeGuestPass(Request $request, Member $member, GuestQrCodeService $guestQrCodes)
+    {
+        $this->authorize('update', $member);
+
+        if (! $guestQrCodes->hasPass($member)) {
+            return back()->with('error', 'Für dieses Mitglied ist kein Wallet-Pass aktiv.');
+        }
+
+        $guestQrCodes->revokePass($member);
+
+        MemberAccessLog::create([
+            'member_id' => $member->id,
+            'action' => MemberAccessLog::ACTION_GUEST_PASS_REVOKED,
+            'success' => true,
+            'performed_by' => auth()->id(),
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'metadata' => [],
+        ]);
+
+        return back()->with('success', 'Der Wallet-Pass wurde gesperrt.');
+    }
+
+    /**
+     * Set or replace the member's corporate fitness aggregator account.
+     */
+    public function updateAggregator(UpdateMemberAggregatorRequest $request, Member $member, MemberAggregatorService $aggregators)
+    {
+        $aggregators->assign(
+            $member,
+            $request->aggregator(),
+            $request->validated('aggregator_account_id'),
+            $request->user()
+        );
+
+        return back()->with('success', 'Die Aggregator-Verknüpfung wurde gespeichert.');
+    }
+
+    /**
+     * Remove the member's corporate fitness aggregator account.
+     */
+    public function removeAggregator(Request $request, Member $member, MemberAggregatorService $aggregators)
+    {
+        $this->authorize('update', $member);
+
+        if (! $aggregators->remove($member, $request->user())) {
+            return back()->with('error', 'Für dieses Mitglied ist kein Aggregator hinterlegt.');
+        }
+
+        return back()->with('success', 'Die Aggregator-Verknüpfung wurde entfernt.');
+    }
+
+    /**
      * Send app access link to member via email
      */
     public function sendAppLink(Member $member, MemberMailDispatcher $mailDispatcher)
@@ -211,7 +283,8 @@ class MemberAccessController extends Controller
         // Log die Aktion
         MemberAccessLog::create([
             'member_id' => $member->id,
-            'action' => 'app_link_sent',
+            'action' => MemberAccessLog::ACTION_APP_LINK_SENT,
+            'success' => true,
             'performed_by' => auth()->id(),
             'ip_address' => request()->ip(),
             'user_agent' => request()->userAgent(),
@@ -271,7 +344,7 @@ class MemberAccessController extends Controller
                 $member = $this->validateQrCode($validated['identifier'], $validated['gym_id']);
             } else {
                 // NFC Validierung
-                $normalizedUid = $this->normalizeCardId($validated['identifier']);
+                $normalizedUid = app(NfcTagService::class)->normalizeUid($validated['identifier']);
                 if ($normalizedUid) {
                     $member = $this->validateNfcUid($normalizedUid, $validated['gym_id']);
                 }
@@ -314,48 +387,6 @@ class MemberAccessController extends Controller
                 'status' => $member->status,
             ] : null,
         ], $success ? 200 : 403);
-    }
-
-    /**
-     * Normalisiere verschiedene Karten-ID Formate
-     */
-    private function normalizeCardId($cardId)
-    {
-        if (! $cardId) {
-            return null;
-        }
-
-        // Whitespace entfernen und in Großbuchstaben
-        $cardId = strtoupper(trim($cardId));
-
-        // 1. UID-Format mit Trennzeichen (04:A1:B2:C3 oder 04-A1-B2-C3)
-        if (strpos($cardId, ':') !== false || strpos($cardId, '-') !== false) {
-            $normalized = preg_replace('/[:-]/', '', $cardId);
-            if (preg_match('/^[0-9A-F]+$/', $normalized)) {
-                return $normalized;
-            }
-        }
-
-        // 2. Hexadezimal mit 0x Prefix
-        elseif (strpos($cardId, '0X') === 0) {
-            $hexPart = substr($cardId, 2);
-            if (preg_match('/^[0-9A-F]+$/', $hexPart)) {
-                return $hexPart;
-            }
-        }
-
-        // 3. Reines Hexadezimal (nur A-F, 0-9)
-        elseif (preg_match('/^[0-9A-F]+$/', $cardId)) {
-            return $cardId;
-        }
-
-        // 4. Reine Dezimalzahl
-        elseif (preg_match('/^[0-9]+$/', $cardId)) {
-            // Dezimal zu Hex konvertieren
-            return strtoupper(dechex(intval($cardId)));
-        }
-
-        return null;
     }
 
     /**
@@ -404,12 +435,7 @@ class MemberAccessController extends Controller
      */
     private function validateNfcUid($uid, $gymId)
     {
-        $config = MemberAccessConfig::where('nfc_uid', $uid)
-            ->whereHas('member', function ($query) use ($gymId) {
-                $query->where('gym_id', $gymId);
-            })
-            ->with('member')
-            ->first();
+        $config = app(NfcTagService::class)->findConfigByUid($uid, [(int) $gymId]);
 
         if (! $config) {
             throw new \Exception('NFC-Tag nicht registriert');
@@ -427,6 +453,11 @@ class MemberAccessController extends Controller
      */
     private function checkServiceAccess(Member $member, $service)
     {
+        // Guests are granted by their access config, without a membership check
+        if ($member->isExtern()) {
+            return $member->accessConfig !== null;
+        }
+
         // Prüfe Mitgliedsstatus
         if ($member->status !== 'active') {
             return false;
@@ -476,7 +507,9 @@ class MemberAccessController extends Controller
 
         MemberAccessLog::create([
             'member_id' => $member->id,
-            'action' => 'config_updated',
+            'action' => MemberAccessLog::ACTION_CONFIG_UPDATED,
+            'success' => true,
+            'method' => MemberAccessLog::METHOD_MANUAL,
             'performed_by' => $user->id,
             'ip_address' => request()->ip(),
             'user_agent' => request()->userAgent(),
@@ -501,18 +534,24 @@ class MemberAccessController extends Controller
         $deviceToken = $device->device_token;
         $device->delete();
 
+        // API tokens are not bound to a device, so revoke all of them to make
+        // sure the removed device loses access as well.
+        $revokedTokens = $member->tokens()->delete();
+
         MemberAccessLog::create([
             'member_id' => $member->id,
-            'action' => 'device_removed',
+            'action' => MemberAccessLog::ACTION_DEVICE_REMOVED,
+            'success' => true,
             'performed_by' => auth()->id(),
             'ip_address' => request()->ip(),
             'user_agent' => request()->userAgent(),
             'metadata' => [
                 'device_token' => substr($deviceToken, 0, 8).'...',
+                'revoked_tokens' => $revokedTokens,
             ],
         ]);
 
-        return back()->with('success', 'Gerät wurde entfernt.');
+        return back()->with('success', 'Gerät wurde entfernt und das Mitglied auf allen Geräten abgemeldet.');
     }
 
     /**
@@ -560,7 +599,8 @@ class MemberAccessController extends Controller
             // Log den Verbrauch
             MemberAccessLog::create([
                 'member_id' => $member->id,
-                'action' => 'credit_consumed',
+                'action' => MemberAccessLog::ACTION_CREDIT_CONSUMED,
+                'success' => true,
                 'service' => $validated['service'],
                 'performed_by' => auth()->id(),
                 'ip_address' => request()->ip(),

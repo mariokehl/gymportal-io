@@ -37,6 +37,12 @@ class GymScanner extends Model
      */
     public const TASK_MANUAL = 'manual';
 
+    /**
+     * Solarium terminal. Opens for guests with solarium minutes left and
+     * switches the tanning bed for redemptions started in the guest app.
+     */
+    public const TASK_SOLARIUM = 'solarium';
+
     public const DEVICE_TASKS = [
         self::TASK_CHECKIN,
         self::TASK_CHECKIN_CHECKOUT,
@@ -44,6 +50,7 @@ class GymScanner extends Model
         self::TASK_DISPENSER,
         self::TASK_AREA_CONTROL,
         self::TASK_MANUAL,
+        self::TASK_SOLARIUM,
     ];
 
     /**
@@ -326,6 +333,12 @@ class GymScanner extends Model
         return in_array($this->device_task, self::ADDON_LINKED_TASKS, true);
     }
 
+    public function isSolarium(): bool
+    {
+        return $this->device_task === self::TASK_SOLARIUM;
+    }
+
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.104')]
     public function isDispenser(): bool
     {
         return $this->device_task === self::TASK_DISPENSER;
@@ -346,6 +359,50 @@ class GymScanner extends Model
     public function addon()
     {
         return $this->belongsTo(Addon::class);
+    }
+
+    /**
+     * Every usage add-on this device settles against. May include add-ons of
+     * sibling locations whose members are admitted here.
+     */
+    public function addons()
+    {
+        return $this->belongsToMany(Addon::class)->withTimestamps();
+    }
+
+    /**
+     * IDs of the add-ons this device settles against.
+     *
+     * Falls back to the single addon_id for devices whose link was written
+     * without the pivot — during a rolling deploy, or by code that predates
+     * multiple links.
+     *
+     * @return array<int>
+     */
+    public function linkedAddonIds(): array
+    {
+        $ids = $this->addons->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        if ($ids === [] && $this->addon_id) {
+            return [(int) $this->addon_id];
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Replace the linked add-ons. The first one is mirrored into addon_id,
+     * which keeps the single link readable for everything still using it.
+     *
+     * @param  array<int>  $addonIds
+     */
+    public function syncAddons(array $addonIds): void
+    {
+        $addonIds = array_values(array_unique(array_map('intval', $addonIds)));
+
+        $this->addons()->sync($addonIds);
+        $this->update(['addon_id' => $addonIds[0] ?? null]);
+        $this->unsetRelation('addons');
     }
 
     public function accessLogs()

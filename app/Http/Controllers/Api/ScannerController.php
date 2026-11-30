@@ -7,12 +7,17 @@ use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\GymScanner;
 use App\Models\Member;
-use App\Models\MemberAccessConfig;
+use App\Models\MemberAccessLog;
 use App\Models\Membership;
+use App\Models\PendingSolariumRedemption;
 use App\Models\ScannerAccessLog;
 use App\Services\CrossLocationAccessService;
 use App\Services\DeviceAccessService;
+use App\Services\GuestEntitlementService;
+use App\Services\GuestQrCodeService;
+use App\Services\NfcTagService;
 use App\Services\ScannerValidationService;
+use App\Services\SolariumRedemptionService;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,10 +28,21 @@ use Illuminate\Support\Facades\Validator;
 
 class ScannerController extends Controller
 {
+    /**
+     * How long a granted add-on use suppresses another booking of the same
+     * add-on. Covers the burst of scans a reader emits while the member holds
+     * the code in front of it, without hiding a genuine second use.
+     */
+    private const ADDON_DEBOUNCE_SECONDS = 60;
+
     public function __construct(
         private ScannerValidationService $validationService,
         private DeviceAccessService $deviceAccessService,
-        private CrossLocationAccessService $crossLocationService
+        private CrossLocationAccessService $crossLocationService,
+        private NfcTagService $nfcTags,
+        private GuestEntitlementService $guestEntitlements,
+        private GuestQrCodeService $guestQrCodes,
+        private SolariumRedemptionService $solariumRedemptions
     ) {}
 
     /**
@@ -69,9 +85,11 @@ class ScannerController extends Controller
     public function verifyMembership(Request $request): JsonResponse|Response
     {
         $validator = Validator::make($request->all(), [
-            'scan_type' => 'required|string|in:qr_code,nfc_card,rolling_qr',
-            'member_id' => 'required_if:scan_type,qr_code|required_if:scan_type,rolling_qr|string',
+            'scan_type' => 'required|string|in:qr_code,nfc_card,rolling_qr,guest_service',
+            'member_id' => 'required_if:scan_type,qr_code|required_if:scan_type,rolling_qr|required_if:scan_type,guest_service|string',
             'nfc_card_id' => 'required_if:scan_type,nfc_card|string',
+            // The raw guest QR code; its authenticity is checked here, not on the device.
+            'guest_qr' => 'required_if:scan_type,guest_service|string|max:1000',
         ]);
 
         if ($validator->fails()) {
@@ -93,15 +111,13 @@ class ScannerController extends Controller
             // here is not permission.
             $organizationGymIds = $this->organizationGymIds($scanner->gym_id);
 
-            if ($scanType === 'qr_code' || $scanType === 'rolling_qr') {
+            if ($scanType === 'qr_code' || $scanType === 'rolling_qr' || $scanType === 'guest_service') {
                 $memberId = $request->input('member_id');
                 $member = Member::whereIn('gym_id', $organizationGymIds)
                     ->whereKey($memberId)
                     ->first();
             } elseif ($scanType === 'nfc_card') {
-                $accessConfig = MemberAccessConfig::where('nfc_uid', $nfcCardId)
-                    ->whereHas('member', fn ($query) => $query->whereIn('gym_id', $organizationGymIds))
-                    ->first();
+                $accessConfig = $this->nfcTags->findConfigByUid($nfcCardId, $organizationGymIds);
 
                 if ($accessConfig && ! $accessConfig->nfc_enabled) {
                     $this->logAccessFromVerify(
@@ -134,8 +150,8 @@ class ScannerController extends Controller
                 return new Response(status: 404);
             }
 
-            // Member is not active (e.g. locked, cancelled, pending)
-            if (! $member->isActive()) {
+            // Member is neither active nor a guest (e.g. locked, cancelled, pending)
+            if (! $member->isActive() && ! $member->isExtern()) {
                 $this->logAccessFromVerify(
                     $scanner,
                     $member->id,
@@ -149,25 +165,47 @@ class ScannerController extends Controller
                 return new Response(status: 403);
             }
 
-            // Already checked in within the last 30 seconds: grant access right
-            // away. This only applies to access devices — a dispenser must still
-            // check the booked service, otherwise a member without a drink
-            // package would get through right after checking in.
-            $recentCheckIn = $scanner->isAddonLinked()
-                ? null
-                : CheckIn::where('member_id', $member->id)
+            // Guest service QR code (day pass, visit card, solarium minutes).
+            // Handled before the member debounce below, which would grant
+            // access without checking the code.
+            if ($scanType === 'guest_service') {
+                return $this->verifyGuestService($scanner, $member, $request->input('guest_qr'));
+            }
+
+            // Repeated scan within the debounce window: grant access right away
+            // without booking it a second time. Access devices look at the
+            // check-ins, add-on devices at their own usage log — a dispenser
+            // must never wave a member through on the strength of a door scan,
+            // otherwise someone without a drink package would get served right
+            // after checking in.
+            if ($scanner->isAddonLinked()) {
+                $recentAddonAccess = $this->recentAddonAccess($scanner, $member);
+
+                if ($recentAddonAccess) {
+                    return response()->json([
+                        'member_id' => $member->id,
+                        'active' => $member->isActive(),
+                        'membership_expires' => $recentAddonAccess->accessed_at,
+                        'access_allowed' => true,
+                        'scan_type' => $scanType,
+                        'message' => 'Zugang bereits gewährt',
+                    ]);
+                }
+            } else {
+                $recentCheckIn = CheckIn::where('member_id', $member->id)
                     ->where('check_in_time', '>=', now()->subSeconds(30))
                     ->first();
 
-            if ($recentCheckIn) {
-                return response()->json([
-                    'member_id' => $member->id,
-                    'active' => $member->isActive(),
-                    'membership_expires' => $recentCheckIn->check_in_time,
-                    'access_allowed' => true,
-                    'scan_type' => $scanType,
-                    'message' => 'Zugang bereits gewährt',
-                ]);
+                if ($recentCheckIn) {
+                    return response()->json([
+                        'member_id' => $member->id,
+                        'active' => $member->isActive(),
+                        'membership_expires' => $recentCheckIn->check_in_time,
+                        'access_allowed' => true,
+                        'scan_type' => $scanType,
+                        'message' => 'Zugang bereits gewährt',
+                    ]);
+                }
             }
 
             // Guest access: skip the membership check
@@ -180,7 +218,7 @@ class ScannerController extends Controller
 
                 // Add-ons are only sold together with a membership, so there is
                 // nothing for a guest to get at a dispenser.
-                [$serviceAllowed, $serviceDenial] = $this->deviceAccessService->check(
+                [$serviceAllowed, $serviceDenial, $servedAddonId] = $this->deviceAccessService->check(
                     $scanner,
                     $member,
                     null
@@ -264,7 +302,7 @@ class ScannerController extends Controller
 
                 // Now check whether the device's service (e.g. drink package)
                 // has been booked as well.
-                [$serviceAllowed, $serviceDenial] = $this->deviceAccessService->check(
+                [$serviceAllowed, $serviceDenial, $servedAddonId] = $this->deviceAccessService->check(
                     $scanner,
                     $member,
                     $activeMembership
@@ -300,7 +338,7 @@ class ScannerController extends Controller
                     $nfcCardId,
                     $member->gym_id
                 );
-                $this->deviceAccessService->logUsage($scanner, $member, $scanType, true);
+                $this->deviceAccessService->logUsage($scanner, $member, $scanType, true, null, $servedAddonId);
 
                 // A dispenser scan is not a gym visit — only access devices
                 // write a check-in.
@@ -359,6 +397,241 @@ class ScannerController extends Controller
     }
 
     /**
+     * Decide on a guest service QR code. The response keeps the contract the
+     * scanner client expects for this scan type (access_allowed,
+     * service_allowed, services).
+     */
+    private function verifyGuestService(GymScanner $scanner, Member $member, ?string $guestQr): JsonResponse|Response
+    {
+        if ($member->gym_id !== $scanner->gym_id) {
+            $this->logAccessFromVerify(
+                $scanner,
+                $member->id,
+                'guest_service',
+                false,
+                'Gastprodukte gelten nur im Studio, in dem sie gekauft wurden',
+                null,
+                $member->gym_id
+            );
+
+            return new Response(status: 403);
+        }
+
+        if ($scanner->isAddonLinked()) {
+            $this->logAccessFromVerify($scanner, $member->id, 'guest_service', false, 'Gerät nicht für Gäste freigegeben', null, $member->gym_id);
+
+            return new Response(status: 403);
+        }
+
+        $invalidCode = $this->guestQrCodes->verify($member, $guestQr, $scanner);
+
+        if ($invalidCode) {
+            $this->logAccessFromVerify($scanner, $member->id, 'guest_service', false, $invalidCode, null, $member->gym_id);
+
+            return response()->json([
+                'member_id' => $member->id,
+                'access_allowed' => false,
+                'service_allowed' => false,
+                'scan_type' => 'guest_service',
+                'message' => $invalidCode,
+            ], 403);
+        }
+
+        // The reader repeats a code while it is held in front of it; a visit
+        // card entry must only be used once per visit.
+        if (! $scanner->isSolarium()) {
+            $recentCheckIn = CheckIn::where('member_id', $member->id)
+                ->where('check_in_time', '>=', now()->subSeconds(30))
+                ->exists();
+
+            if ($recentCheckIn) {
+                return response()->json([
+                    'member_id' => $member->id,
+                    'access_allowed' => true,
+                    'service_allowed' => true,
+                    'scan_type' => 'guest_service',
+                    'message' => 'Zugang bereits gewährt',
+                ]);
+            }
+        }
+
+        $result = $this->guestEntitlements->redeemAtScanner($scanner, $member);
+
+        $this->logAccessFromVerify(
+            $scanner,
+            $member->id,
+            'guest_service',
+            $result['access_allowed'],
+            $result['message'],
+            null,
+            $member->gym_id
+        );
+
+        if (! $result['access_allowed']) {
+            return response()->json([
+                'member_id' => $member->id,
+                'access_allowed' => false,
+                'service_allowed' => false,
+                'scan_type' => 'guest_service',
+                'message' => $result['message'],
+            ], 403);
+        }
+
+        // A solarium visit is not a gym visit, so only entrance devices book
+        // a check-in.
+        if (! $scanner->isSolarium()) {
+            CheckIn::create([
+                'member_id' => $member->id,
+                'gym_id' => $scanner->gym_id,
+                'check_in_time' => now(),
+                'check_in_method' => 'guest_service',
+            ]);
+        }
+
+        return response()->json([
+            'member_id' => $member->id,
+            'access_allowed' => true,
+            'service_allowed' => true,
+            'scan_type' => 'guest_service',
+            'services' => $result['entitlements'],
+            'member' => $member->only(['first_name', 'last_name', 'member_number']),
+            'message' => $result['message'],
+        ]);
+    }
+
+    /**
+     * Solarium terminal fetches the redemptions it has to switch.
+     *
+     * Route: GET /api/scanner/pending-solarium-redemptions
+     *
+     * has_recent_checkins tells the terminal to poll more frequently because
+     * a guest has just scanned at a solarium of this gym.
+     */
+    public function pendingSolariumRedemptions(Request $request): JsonResponse
+    {
+        /** @var GymScanner $scanner */
+        $scanner = $request->get('scanner');
+
+        if (! $scanner->isSolarium()) {
+            return response()->json(['error' => 'Dieses Gerät ist kein Solarium.'], 403);
+        }
+
+        $redemptions = $this->solariumRedemptions->pendingFor($scanner);
+
+        return response()->json([
+            'redemptions' => $redemptions->map(fn (PendingSolariumRedemption $redemption) => [
+                'id' => $redemption->id,
+                'member_id' => $redemption->member_id,
+                'minutes' => $redemption->minutes,
+                'created_at' => $redemption->created_at->toIso8601String(),
+            ])->values(),
+            'has_recent_checkins' => $this->solariumRedemptions->hasRecentScan($scanner),
+        ]);
+    }
+
+    /**
+     * Solarium terminal confirms a redemption. "failed" returns the reserved
+     * minutes to the guest.
+     *
+     * Route: POST /api/scanner/pending-solarium-redemptions/{id}/acknowledge
+     */
+    public function acknowledgeSolariumRedemption(Request $request, int $id): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'status' => 'required|string|in:completed,failed',
+            'reason' => 'nullable|string|max:255',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['error' => 'Validation failed'], 422);
+        }
+
+        /** @var GymScanner $scanner */
+        $scanner = $request->get('scanner');
+
+        if (! $scanner->isSolarium()) {
+            return response()->json(['error' => 'Dieses Gerät ist kein Solarium.'], 403);
+        }
+
+        $redemption = PendingSolariumRedemption::where('gym_id', $scanner->gym_id)->find($id);
+
+        if (! $redemption) {
+            return response()->json(['error' => 'Einlösung nicht gefunden'], 404);
+        }
+
+        $acknowledged = $this->solariumRedemptions->acknowledge(
+            $redemption,
+            $scanner,
+            $request->input('status') === 'completed',
+            $request->input('reason')
+        );
+
+        if (! $acknowledged) {
+            return response()->json([
+                'error' => 'Einlösung ist nicht mehr offen',
+                'current_status' => $redemption->fresh()->status,
+            ], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'status' => $redemption->status,
+        ]);
+    }
+
+    /**
+     * Scanner asks whether a scanned code is genuine.
+     *
+     * Route: GET /api/scanner/verify-member
+     *
+     * The device holds only its own SECRET_KEY and therefore cannot verify a
+     * code signed by a sibling location. This endpoint does it centrally: the
+     * member is looked up across the scanner's organisation and the hash is
+     * checked against the key of the member's own location.
+     *
+     * Answers with a bare {"valid": true|false}. Authenticity is not access —
+     * whether the member may enter is still decided by verify-membership.
+     * Every failure reads the same on the wire, so a caller cannot tell an
+     * unknown member from a forged hash.
+     */
+    public function verifyMember(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'member_id' => 'required|string',
+            'hash' => 'required|string',
+            'timestamp' => 'nullable|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['valid' => false]);
+        }
+
+        /** @var GymScanner $scanner */
+        $scanner = $request->get('scanner');
+
+        try {
+            $valid = $this->validationService->verifyMemberHash(
+                $request->input('member_id'),
+                $this->organizationGymIds($scanner->gym_id),
+                $request->input('hash'),
+                // A rolling code carries no timestamp. An empty parameter is
+                // the same thing as an absent one on a query string.
+                $request->filled('timestamp') ? $request->input('timestamp') : null
+            );
+        } catch (Exception $e) {
+            // A failure here must never read as a valid code.
+            Log::error('Member verification error', [
+                'error' => $e->getMessage(),
+                'scanner_id' => $scanner->id,
+            ]);
+
+            $valid = false;
+        }
+
+        return response()->json(['valid' => $valid]);
+    }
+
+    /**
      * IDs of every location in the scanner's organisation, itself included.
      *
      * The organisation is implied by the owner. Cached briefly: this runs on
@@ -383,6 +656,35 @@ class ScannerController extends Controller
                 return Gym::where('owner_id', $ownerId)->pluck('id')->all();
             }
         );
+    }
+
+    /**
+     * The member's last granted use of this device's add-on inside the
+     * debounce window, if there is one.
+     *
+     * A dispenser tends to fire several scans while the member holds the code
+     * in front of the reader. Only a grant for one of the device's own add-ons
+     * counts — having drawn a drink says nothing about the sauna next door.
+     */
+    private function recentAddonAccess(GymScanner $scanner, Member $member): ?MemberAccessLog
+    {
+        // Without a linked add-on there is nothing to match against, and any
+        // scan would collapse onto the same window. check() denies these
+        // devices anyway.
+        $addonIds = $scanner->linkedAddonIds();
+
+        if ($addonIds === []) {
+            return null;
+        }
+
+        return MemberAccessLog::where('member_id', $member->id)
+            ->accessAttempts()
+            ->successful()
+            ->forService(MemberAccessLog::SERVICE_ADDON)
+            ->whereIn('metadata->addon_id', $addonIds)
+            ->where('accessed_at', '>=', now()->subSeconds(self::ADDON_DEBOUNCE_SECONDS))
+            ->latest('accessed_at')
+            ->first();
     }
 
     /**
@@ -459,7 +761,7 @@ class ScannerController extends Controller
             if ($this->isJsonQrCode($scanData)) {
                 $result = $this->handleQrCode($scanData, $gym);
             } else {
-                $result = $this->handleNfcCard($scanData);
+                $result = $this->handleNfcCard($scanData, $gym);
             }
 
             // Access Log
@@ -511,6 +813,16 @@ class ScannerController extends Controller
             ];
         }
 
+        // A guest service QR code must never pass as a regular access code
+        if (($qrData['type'] ?? null) === 'guest_service') {
+            return [
+                'valid' => false,
+                'scan_type' => 'guest_service',
+                'member_id' => $qrData['mid'] ?? null,
+                'message' => 'Guest-Service QR-Code ist kein Zugangs-QR',
+            ];
+        }
+
         // Validate the hash against the gym secret key
         $validationResult = $this->validationService->validateQrCode(
             $qrData,
@@ -530,9 +842,9 @@ class ScannerController extends Controller
      *
      * @deprecated Only used by validateAccess().
      */
-    private function handleNfcCard(string $cardId): array
+    private function handleNfcCard(string $cardId, Gym $gym): array
     {
-        return $this->validationService->validateNfcCard($cardId);
+        return $this->validationService->validateNfcCard($cardId, $gym->id);
     }
 
     /**

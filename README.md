@@ -1,10 +1,10 @@
 # 🏋️ gymportal.io
 
-A modern gym management system built with Laravel and Vue.js, featuring member management, course bookings, payments, and comprehensive admin tools.
+A modern gym management system built with Laravel and Vue.js, featuring member management, payments, and comprehensive admin tools.
 
 ## 🚀 Tech Stack
 
--   **Backend**: Laravel 12 (PHP 8.2+)
+-   **Backend**: Laravel 12 (PHP 8.4)
 -   **Frontend**: Vue.js 3 with Inertia.js
 -   **Styling**: Tailwind CSS
 -   **Database**: MySQL (via DDEV)

@@ -3,12 +3,13 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
-use App\Mail\WithdrawalConfirmationMail;
 use App\Models\Addon;
 use App\Models\Member;
 use App\Models\Membership;
 use App\Services\MemberService;
+use App\Services\MembershipService;
 use App\Services\PaymentService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -26,11 +27,12 @@ class MembershipController extends Controller
     ) {}
 
     /**
-     * Erstellt einen kostenlosen Zeitraum (z.B. Probetraining)
+     * Creates a free period (e.g. a trial session).
      */
     public function storeFreePeriod(Request $request, Member $member)
     {
         $this->authorize('create', Membership::class);
+        $this->authorize('update', $member);
 
         $validated = $request->validate([
             'start_date' => 'required|date',
@@ -42,12 +44,12 @@ class MembershipController extends Controller
             'end_date.after_or_equal' => 'Das Enddatum muss nach dem Startdatum liegen.',
         ]);
 
-        // Gym des aktuellen Benutzers
+        // Gym of the current user
         $gym = auth()->user()->gym;
 
         DB::beginTransaction();
         try {
-            // Verknüpfte Mitgliedschaft prüfen (falls angegeben)
+            // Check the linked membership (if one was given)
             $linkedMembership = null;
             if ($validated['linked_membership_id']) {
                 $linkedMembership = Membership::where('id', $validated['linked_membership_id'])
@@ -59,9 +61,18 @@ class MembershipController extends Controller
                         'linked_membership_id' => 'Die ausgewählte Mitgliedschaft gehört nicht zu diesem Mitglied.',
                     ]);
                 }
+
+                // A free period can only be put in front of a real contract.
+                if ($linkedMembership->is_free_trial) {
+                    DB::rollBack();
+
+                    return back()->withErrors([
+                        'linked_membership_id' => 'Ein Gratis-Zeitraum kann nur mit einer Mitgliedschaft verknüpft werden, nicht mit einem anderen Gratis-Zeitraum.',
+                    ]);
+                }
             }
 
-            // Gratis-Mitgliedschaft erstellen
+            // Create the free membership
             $freeMembership = $this->memberService->createFreePeriodMembership(
                 $member,
                 Carbon::parse($validated['start_date']),
@@ -69,16 +80,25 @@ class MembershipController extends Controller
                 $linkedMembership
             );
 
-            // Verknüpfung in der anderen Richtung speichern
+            // Store the link in the opposite direction as well
             if ($linkedMembership) {
                 $linkedMembership->update([
                     'linked_free_membership_id' => $freeMembership->id,
                 ]);
             }
 
+            // The free period now governs the access period, so a standing guest access
+            // would silently keep granting unlimited entry beyond it.
+            $guestAccessRevoked = $member->hasGuestAccess();
+            if ($guestAccessRevoked) {
+                $member->revokeGuestAccess();
+            }
+
             DB::commit();
 
-            return back()->with('success', 'Der kostenlose Zeitraum wurde erfolgreich erstellt.');
+            return back()->with('success', $guestAccessRevoked
+                ? 'Der kostenlose Zeitraum wurde erfolgreich erstellt. Der Gastzugang wurde entzogen.'
+                : 'Der kostenlose Zeitraum wurde erfolgreich erstellt.');
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -89,25 +109,25 @@ class MembershipController extends Controller
     }
 
     /**
-     * Aktiviert eine pending Mitgliedschaft
+     * Activates a pending membership.
      */
     public function activate(Request $request, Member $member, Membership $membership)
     {
         $this->authorize('update', $membership);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
+        // Check that the membership belongs to this member
         if ($membership->member_id !== $member->id) {
             abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
         }
 
-        // Überprüfen ob die Mitgliedschaft aktiviert werden kann
+        // Check that the membership can be activated
         if ($membership->status !== 'pending') {
             return back()->withErrors([
                 'status' => 'Nur ausstehende Mitgliedschaften können aktiviert werden.',
             ]);
         }
 
-        // Eine kostenpflichtige Mitgliedschaft braucht eine nutzbare Zahlungsart
+        // A paid membership needs a usable payment method
         $blockReason = $membership->getActivationBlockReason();
 
         if ($blockReason !== null) {
@@ -118,15 +138,15 @@ class MembershipController extends Controller
 
         DB::beginTransaction();
         try {
-            // Mitgliedschaft aktivieren (dispatched MembershipActivated Event für Vertragserstellung)
+            // Activate the membership (dispatches MembershipActivated, which creates the contract)
             $membership->activateMembership();
 
-            // Mitglied auch aktivieren, falls noch pending
+            // Activate the member too, in case it is still pending
             if ($member->status === 'pending') {
                 $member->update(['status' => 'active']);
             }
 
-            // Notiz hinzufügen
+            // Append a note
             $membership->update([
                 'notes' => ($membership->notes ? $membership->notes."\n" : '').
                           'Manuell aktiviert am '.now()->format('d.m.Y H:i'),
@@ -145,13 +165,22 @@ class MembershipController extends Controller
     }
 
     /**
-     * Pausiert eine Mitgliedschaft
+     * Pauses a membership, or schedules the pause for a later start date.
      */
-    public function pause(Request $request, Member $member, Membership $membership)
-    {
+    public function pause(
+        Request $request,
+        Member $member,
+        Membership $membership,
+        MembershipService $membershipService,
+    ) {
         $this->authorize('update', $membership);
 
-        // Validierung
+        // Check that the membership belongs to this member
+        if ($membership->member_id !== $member->id) {
+            abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
+        }
+
+        // Validation
         $validated = $request->validate([
             'pause_start_date' => 'required|date|after_or_equal:today',
             'pause_end_date' => 'required|date|after:pause_start_date',
@@ -163,128 +192,97 @@ class MembershipController extends Controller
             'pause_end_date.after' => 'Das Enddatum muss nach dem Startdatum liegen.',
         ]);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
-        if ($membership->member_id !== $member->id) {
-            abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
-        }
+        $eligibility = $membershipService->checkPauseEligibility($membership);
 
-        // Überprüfen ob die Mitgliedschaft pausiert werden kann
-        if (! in_array($membership->status, ['active'])) {
+        if (! $eligibility['eligible']) {
             return back()->withErrors([
-                'status' => 'Nur aktive Mitgliedschaften können pausiert werden.',
+                'status' => $eligibility['reason'],
             ]);
         }
 
-        DB::beginTransaction();
         try {
-            // Mitgliedschaft pausieren
-            $membership->update([
-                'status' => 'paused',
-                'pause_start_date' => $validated['pause_start_date'],
-                'pause_end_date' => $validated['pause_end_date'],
-            ]);
-
-            // Optional: Pausierungsgrund in widget_data oder notes speichern
-            if ($validated['reason']) {
-                $membership->update([
-                    'notes' => ($membership->notes ? $membership->notes."\n" : '').
-                              'Pausiert am '.now()->format('d.m.Y').': '.$validated['reason'],
-                ]);
-            }
-
-            // Verlängere das End-Datum der Mitgliedschaft um die Pausierungsdauer
-            if ($membership->end_date) {
-                $pauseDays = Carbon::parse($validated['pause_start_date'])
-                    ->diffInDays(Carbon::parse($validated['pause_end_date']));
-
-                $newEndDate = Carbon::parse($membership->end_date)->addDays($pauseDays);
-                $membership->update(['end_date' => $newEndDate]);
-            }
-
-            DB::commit();
-
-            return back()->with('success', 'Die Mitgliedschaft wurde erfolgreich pausiert.');
+            $membership = $membershipService->pause(
+                $membership,
+                $validated['pause_start_date'],
+                $validated['pause_end_date'],
+                $validated['reason'] ?? null,
+            );
         } catch (\Exception $e) {
-            DB::rollBack();
+            Log::error('Pausing the membership failed', [
+                'member_id' => $member->id,
+                'membership_id' => $membership->id,
+                'error' => $e->getMessage(),
+            ]);
 
             return back()->withErrors([
                 'error' => 'Die Mitgliedschaft konnte nicht pausiert werden: '.$e->getMessage(),
             ]);
         }
+
+        $successMessage = $membership->status === 'paused'
+            ? 'Die Mitgliedschaft wurde erfolgreich pausiert.'
+            : 'Die Pausierung wurde für den '.
+              $membership->pause_start_date->format('d.m.Y').
+              ' eingeplant. Die Mitgliedschaft bleibt bis dahin aktiv.';
+
+        return back()->with('success', $successMessage);
     }
 
     /**
-     * Nimmt eine pausierte Mitgliedschaft wieder auf
+     * Resumes a paused membership.
      */
-    public function resume(Request $request, Member $member, Membership $membership)
-    {
+    public function resume(
+        Request $request,
+        Member $member,
+        Membership $membership,
+        MembershipService $membershipService,
+    ) {
         $this->authorize('update', $membership);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
+        // Check that the membership belongs to this member
         if ($membership->member_id !== $member->id) {
             abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
         }
 
-        // Überprüfen ob die Mitgliedschaft wieder aufgenommen werden kann
-        if ($membership->status !== 'paused') {
+        $eligibility = $membershipService->checkResumeEligibility($membership);
+
+        if (! $eligibility['eligible']) {
             return back()->withErrors([
-                'status' => 'Nur pausierte Mitgliedschaften können wieder aufgenommen werden.',
+                'status' => $eligibility['reason'],
             ]);
         }
 
-        DB::beginTransaction();
         try {
-            // Berechne die tatsächliche Pausierungsdauer, falls früher wieder aufgenommen
-            $actualPauseEnd = now()->format('Y-m-d');
-            $originalPauseEnd = $membership->pause_end_date;
-
-            if ($actualPauseEnd < $originalPauseEnd) {
-                // Anpassung des End-Datums, wenn früher wieder aufgenommen
-                $unusedPauseDays = Carbon::parse($actualPauseEnd)
-                    ->diffInDays(Carbon::parse($originalPauseEnd));
-
-                if ($membership->end_date) {
-                    $adjustedEndDate = Carbon::parse($membership->end_date)
-                        ->subDays($unusedPauseDays);
-                    $membership->end_date = $adjustedEndDate;
-                }
-            }
-
-            // Mitgliedschaft wieder aktivieren
-            $membership->update([
-                'status' => 'active',
-                'pause_end_date' => $actualPauseEnd,
-            ]);
-
-            // Notiz hinzufügen
-            $membership->update([
-                'notes' => ($membership->notes ? $membership->notes."\n" : '').
-                          'Wieder aufgenommen am '.now()->format('d.m.Y'),
-            ]);
-
-            DB::commit();
-
-            return back()->with('success', 'Die Mitgliedschaft wurde erfolgreich wieder aufgenommen.');
+            $membershipService->resume($membership);
         } catch (\Exception $e) {
-            DB::rollBack();
+            Log::error('Resuming the membership failed', [
+                'member_id' => $member->id,
+                'membership_id' => $membership->id,
+                'error' => $e->getMessage(),
+            ]);
 
             return back()->withErrors([
                 'error' => 'Die Mitgliedschaft konnte nicht wieder aufgenommen werden: '.$e->getMessage(),
             ]);
         }
+
+        return back()->with('success', 'Die Mitgliedschaft wurde erfolgreich wieder aufgenommen.');
     }
 
     /**
-     * Kündigt eine Mitgliedschaft
+     * Cancels a membership.
      */
-    public function cancel(Request $request, Member $member, Membership $membership)
+    public function cancel(Request $request, Member $member, Membership $membership, MembershipService $membershipService)
     {
         $this->authorize('update', $membership);
 
-        // Validierung
+        // Validation
         $validated = $request->validate([
             'cancellation_date' => 'required|date|after_or_equal:today',
             'cancellation_reason' => 'required|string|in:move,financial,health,dissatisfied,no_time,other',
+            'cancellation_type' => 'nullable|in:ordinary,extraordinary',
+            'cancellation_reason_note' => 'nullable|string|max:255',
+            'send_confirmation' => 'boolean',
             'immediate' => 'boolean',
         ], [
             'cancellation_date.required' => 'Das Kündigungsdatum ist erforderlich.',
@@ -292,31 +290,40 @@ class MembershipController extends Controller
             'cancellation_reason.required' => 'Der Kündigungsgrund ist erforderlich.',
         ]);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
+        // Check that the membership belongs to this member
         if ($membership->member_id !== $member->id) {
             abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
         }
 
-        // Überprüfen ob die Mitgliedschaft gekündigt werden kann
+        // Check that the membership can be cancelled
         if (! in_array($membership->status, ['active', 'paused'])) {
             return back()->withErrors([
                 'status' => 'Diese Mitgliedschaft kann nicht gekündigt werden.',
             ]);
         }
 
-        // Überprüfen ob bereits eine Kündigung vorliegt
+        // Check that no cancellation exists yet
         if ($membership->cancellation_date) {
             return back()->withErrors([
                 'cancellation' => 'Diese Mitgliedschaft wurde bereits gekündigt.',
             ]);
         }
 
-        // Mindestlaufzeit prüfen (außer bei sofortiger Kündigung aus wichtigem Grund)
-        if (! $request->input('immediate', false)) {
-            // Mindestlaufzeit prüfen
+        // An extraordinary cancellation is issued for cause and therefore ignores
+        // both the commitment period and the notice period. Immediate
+        // cancellations are always extraordinary.
+        $isExtraordinary = $request->input('cancellation_type') === 'extraordinary'
+            || $request->boolean('immediate');
+
+        // Check the commitment period (skipped for an extraordinary cancellation)
+        if (! $isExtraordinary) {
+            // The cancellation date is the last day of the membership, whereas the
+            // commitment boundary is exclusive — so the day before it already
+            // completes the commitment period in full.
             if ($membership->membershipPlan->commitment_months) {
                 $minEndDate = Carbon::parse($membership->start_date)
-                    ->addMonths($membership->membershipPlan->commitment_months);
+                    ->addMonths($membership->membershipPlan->commitment_months)
+                    ->subDay();
 
                 if (Carbon::parse($validated['cancellation_date'])->lt($minEndDate)) {
                     return back()->withErrors([
@@ -326,15 +333,15 @@ class MembershipController extends Controller
                 }
             }
 
-            // Kündigungsfrist prüfen
+            // Check the notice period
             if ($membership->membershipPlan->cancellation_period) {
                 $cancellationPeriod = $membership->membershipPlan->cancellation_period;
                 $cancellationUnit = $membership->membershipPlan->cancellation_period_unit ?? 'days';
 
                 if ($cancellationUnit === 'months') {
-                    $minCancellationDate = now()->addMonths($cancellationPeriod);
+                    $minCancellationDate = today()->addMonths($cancellationPeriod);
                 } else {
-                    $minCancellationDate = now()->addDays($cancellationPeriod);
+                    $minCancellationDate = today()->addDays($cancellationPeriod);
                 }
 
                 if (Carbon::parse($validated['cancellation_date'])->lt($minCancellationDate)) {
@@ -350,7 +357,7 @@ class MembershipController extends Controller
 
         DB::beginTransaction();
         try {
-            // Kündigungsgrund in lesbares Format konvertieren
+            // Convert the cancellation reason into a readable label
             $reasonText = [
                 'move' => 'Umzug',
                 'financial' => 'Finanzielle Gründe',
@@ -360,26 +367,45 @@ class MembershipController extends Controller
                 'other' => 'Sonstiges',
             ][$validated['cancellation_reason']] ?? $validated['cancellation_reason'];
 
-            // Bei sofortiger Kündigung
+            // A free-text note on "Sonstiges" replaces the generic parenthesis,
+            // so the stored reason names the actual cause instead of just the
+            // cancellation type.
+            $reasonNote = $validated['cancellation_reason'] === 'other'
+                ? trim($validated['cancellation_reason_note'] ?? '')
+                : '';
+            $qualifier = $reasonNote !== '' ? $reasonNote : 'Außerordentliche Kündigung';
+
+            // Immediate cancellation
             if ($request->input('immediate', false)) {
                 $membership->update([
                     'status' => 'cancelled',
                     'cancellation_date' => now(),
-                    'cancellation_reason' => $reasonText.' (Außerordentliche Kündigung)',
+                    'cancellation_reason' => $reasonText.' ('.$qualifier.')',
+                    'cancellation_received_at' => now(),
                     'end_date' => now(),
                 ]);
             } else {
-                // Reguläre Kündigung zum angegebenen Datum
+                // Regular cancellation, effective on the given date
                 $membership->update([
                     'cancellation_date' => $validated['cancellation_date'],
-                    'cancellation_reason' => $reasonText,
+                    'cancellation_reason' => $isExtraordinary || $reasonNote !== ''
+                        ? $reasonText.' ('.$qualifier.')'
+                        : $reasonText,
+                    'cancellation_received_at' => now(),
                 ]);
 
-                // Status wird erst am Kündigungsdatum auf 'cancelled' gesetzt
-                // Dies könnte durch einen Cronjob oder Task Scheduler erfolgen
+                // The status only turns 'cancelled' on the cancellation date;
+                // a cron job or task scheduler could take care of that.
             }
 
-            // Notiz hinzufügen
+            // Booked add-ons end together with the contract
+            $membershipService->cancelBookedAddons(
+                $membership,
+                Carbon::parse($membership->cancellation_date),
+                $request->user()->id,
+            );
+
+            // Append a note
             $membership->update([
                 'notes' => ($membership->notes ? $membership->notes."\n" : '').
                           'Gekündigt am '.now()->format('d.m.Y').
@@ -387,10 +413,22 @@ class MembershipController extends Controller
                           ' - Grund: '.$reasonText,
             ]);
 
-            // Optional: E-Mail an Mitglied senden
-            // Mail::to($member->email)->send(new MembershipCancellationConfirmation($membership));
-
             DB::commit();
+
+            // Send the confirmation only after the commit, so a delivery failure
+            // cannot roll back a cancellation that is already stored. The
+            // dispatcher handles synthetic/missing address checks, logging and
+            // exception wrapping.
+            if ($request->boolean('send_confirmation')) {
+                $this->mailDispatcher->sendToMember(
+                    $member,
+                    new CancellationConfirmationMail(
+                        $member,
+                        $membership->fresh(),
+                        $member->gym,
+                    ),
+                );
+            }
 
             return back()->with('success', 'Die Mitgliedschaft wurde erfolgreich gekündigt.');
         } catch (\Exception $e) {
@@ -403,25 +441,25 @@ class MembershipController extends Controller
     }
 
     /**
-     * Nimmt eine Kündigung zurück
+     * Revokes a cancellation.
      */
-    public function revokeCancellation(Request $request, Member $member, Membership $membership)
+    public function revokeCancellation(Request $request, Member $member, Membership $membership, MembershipService $membershipService)
     {
         $this->authorize('update', $membership);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
+        // Check that the membership belongs to this member
         if ($membership->member_id !== $member->id) {
             abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
         }
 
-        // Überprüfen ob eine Kündigung vorliegt
+        // Check that a cancellation exists
         if (! $membership->cancellation_date) {
             return back()->withErrors([
                 'cancellation' => 'Diese Mitgliedschaft wurde nicht gekündigt.',
             ]);
         }
 
-        // Überprüfen ob die Kündigung noch nicht wirksam ist
+        // Check that the cancellation has not taken effect yet
         if ($membership->status === 'cancelled' &&
             Carbon::parse($membership->cancellation_date)->isPast()) {
             return back()->withErrors([
@@ -431,7 +469,7 @@ class MembershipController extends Controller
 
         DB::beginTransaction();
         try {
-            // Kündigung zurücknehmen
+            // Revoke the cancellation
             $previousStatus = $membership->pause_start_date &&
                              Carbon::parse($membership->pause_start_date)->isPast() &&
                              Carbon::parse($membership->pause_end_date)->isFuture()
@@ -441,9 +479,12 @@ class MembershipController extends Controller
                 'status' => $previousStatus,
                 'cancellation_date' => null,
                 'cancellation_reason' => null,
+                'cancellation_received_at' => null,
             ]);
 
-            // Notiz hinzufügen
+            $membershipService->restoreAddonsCancelledWithMembership($membership);
+
+            // Append a note
             $membership->update([
                 'notes' => ($membership->notes ? $membership->notes."\n" : '').
                           'Kündigung zurückgenommen am '.now()->format('d.m.Y'),
@@ -462,25 +503,25 @@ class MembershipController extends Controller
     }
 
     /**
-     * Bricht einen Gratis-Testzeitraum sofort ab
+     * Ends a free trial period immediately.
      */
     public function abort(Request $request, Member $member, Membership $membership)
     {
         $this->authorize('update', $membership);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
+        // Check that the membership belongs to this member
         if ($membership->member_id !== $member->id) {
             abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
         }
 
-        // Überprüfen ob es sich um einen Gratis-Testzeitraum handelt
+        // Check that this really is a free trial period
         if (! $membership->is_free_trial) {
             return back()->withErrors([
                 'error' => 'Nur Gratis-Testzeiträume können abgebrochen werden.',
             ]);
         }
 
-        // Überprüfen ob die Mitgliedschaft aktiv ist
+        // Check that the membership is active
         if ($membership->status !== 'active') {
             return back()->withErrors([
                 'status' => 'Nur aktive Gratis-Testzeiträume können abgebrochen werden.',
@@ -489,13 +530,13 @@ class MembershipController extends Controller
 
         DB::beginTransaction();
         try {
-            // Enddatum auf heute setzen und Status auf expired
+            // Set the end date to today and the status to expired
             $membership->update([
                 'status' => 'expired',
                 'end_date' => now()->format('Y-m-d'),
             ]);
 
-            // Notiz hinzufügen
+            // Append a note
             $membership->update([
                 'notes' => ($membership->notes ? $membership->notes."\n" : '').
                           'Gratis-Testzeitraum abgebrochen am '.now()->format('d.m.Y H:i'),
@@ -514,7 +555,7 @@ class MembershipController extends Controller
     }
 
     /**
-     * Forciert einen Statuswechsel ohne weitere Prüfungen
+     * Forces a status change without any further checks.
      */
     public function forceStatus(Request $request, Member $member, Membership $membership)
     {
@@ -577,136 +618,115 @@ class MembershipController extends Controller
     }
 
     /**
-     * Widerruft eine Mitgliedschaft gemäß § 356a BGB
+     * Hides a finished membership from the member's history.
      *
-     * Der manuelle Widerruf aus dem Admin-Bereich löst ebenfalls
-     * die E-Mail-Bestätigung aus.
+     * The record is only soft deleted: payments and other history keep their
+     * reference, the membership simply disappears from the past memberships
+     * list. Running contracts stay untouched.
      */
-    public function withdraw(Request $request, Member $member, Membership $membership, PaymentService $paymentService)
+    public function destroy(Request $request, Member $member, Membership $membership)
     {
-        $this->authorize('update', $membership);
+        $this->authorize('delete', $membership);
 
-        // Überprüfen ob die Mitgliedschaft zum Mitglied gehört
         if ($membership->member_id !== $member->id) {
             abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
         }
 
-        // Validierung
+        if (! in_array($membership->status, ['cancelled', 'expired', 'withdrawn'], true)) {
+            return back()->withErrors([
+                'error' => 'Nur beendete Mitgliedschaften können ignoriert werden.',
+            ]);
+        }
+
+        DB::beginTransaction();
+        try {
+            $membership->update([
+                'notes' => ($membership->notes ? $membership->notes."\n" : '').
+                          'Mitgliedschaft ausgeblendet am '.now()->format('d.m.Y H:i').
+                          ' (durch '.auth()->user()->name.')',
+            ]);
+
+            // Linked free periods and their contract are shown as one block, so
+            // they have to disappear together instead of leaving a half pair.
+            Membership::where('member_id', $member->id)
+                ->whereIn('status', ['cancelled', 'expired', 'withdrawn'])
+                ->where(function ($query) use ($membership) {
+                    $query->where('id', $membership->linked_free_membership_id)
+                        ->orWhere('linked_free_membership_id', $membership->id);
+                })
+                ->delete();
+
+            $membership->delete();
+
+            Log::info('Membership hidden from history', [
+                'member_id' => $member->id,
+                'membership_id' => $membership->id,
+                'admin_user_id' => auth()->id(),
+            ]);
+
+            DB::commit();
+
+            return back()->with('success', 'Die Mitgliedschaft wurde ausgeblendet.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return back()->withErrors([
+                'error' => 'Die Mitgliedschaft konnte nicht ausgeblendet werden: '.$e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Withdraws a membership under § 356a BGB.
+     *
+     * A manual withdrawal from the admin area triggers the confirmation
+     * mail as well.
+     */
+    public function withdraw(
+        Request $request,
+        Member $member,
+        Membership $membership,
+        MembershipService $membershipService,
+    ) {
+        $this->authorize('update', $membership);
+
+        // Check that the membership belongs to this member
+        if ($membership->member_id !== $member->id) {
+            abort(403, 'Diese Mitgliedschaft gehört nicht zu diesem Mitglied.');
+        }
+
+        // Validation
         $validated = $request->validate([
             'confirmation_email' => 'nullable|email|max:255',
             'force' => 'nullable|boolean',
         ]);
 
-        $force = $request->boolean('force');
+        // Skip the checks when forced
+        if (! $request->boolean('force')) {
+            $eligibility = $membershipService->checkWithdrawalEligibility($membership);
 
-        // Prüfungen überspringen wenn forciert
-        if (! $force) {
-            // Prüfen ob Widerruf möglich ist
-            if ($membership->is_free_trial) {
+            if (! $eligibility['eligible']) {
                 return back()->withErrors([
-                    'error' => 'Kostenlose Mitgliedschaften können nicht widerrufen werden.',
-                ]);
-            }
-
-            if ($membership->withdrawn_at) {
-                return back()->withErrors([
-                    'error' => 'Diese Mitgliedschaft wurde bereits widerrufen.',
-                ]);
-            }
-
-            if ($membership->status === 'cancelled') {
-                return back()->withErrors([
-                    'error' => 'Gekündigte Verträge können nicht widerrufen werden.',
-                ]);
-            }
-
-            if (! in_array($membership->status, ['active', 'pending'])) {
-                return back()->withErrors([
-                    'error' => 'Diese Mitgliedschaft kann nicht widerrufen werden.',
-                ]);
-            }
-
-            // Widerrufsfrist prüfen (14 Tage)
-            $contractStartDate = $membership->contract_start_date;
-            if (! $contractStartDate) {
-                return back()->withErrors([
-                    'error' => 'Vertragsstartdatum konnte nicht ermittelt werden.',
-                ]);
-            }
-
-            $startDate = Carbon::parse($contractStartDate);
-            $withdrawalDeadline = $startDate->copy()->addDays(14)->endOfDay();
-
-            if (now()->isAfter($withdrawalDeadline)) {
-                return back()->withErrors([
-                    'error' => 'Die 14-tägige Widerrufsfrist ist bereits abgelaufen (Fristende: '.
-                              $withdrawalDeadline->format('d.m.Y H:i').').',
+                    'error' => $eligibility['reason'],
                 ]);
             }
         }
 
-        // E-Mail aus Request oder Member-Profil
+        // Address from the request, falling back to the member profile
         $confirmationEmail = $validated['confirmation_email'] ?? $member->email;
 
-        DB::beginTransaction();
         try {
-            // Widerruf durchführen: Ausstehende Zahlungen stornieren und ggf. Erstattung initiieren
-            $refundAmount = $paymentService->handleWithdrawalPayments($membership);
-
-            $membership->update([
-                'status' => 'withdrawn',
-                'withdrawn_at' => now(),
-                'withdrawal_confirmation_sent_to' => $confirmationEmail,
-                'withdrawal_refund_amount' => $refundAmount,
-            ]);
-
-            // Notiz hinzufügen
-            $membership->update([
-                'notes' => ($membership->notes ? $membership->notes."\n" : '').
-                          'Widerrufen am '.now()->format('d.m.Y H:i').
-                          ' (manuell durch Admin)'.
-                          ($refundAmount > 0 ? ' - Erstattung: '.number_format($refundAmount, 2, ',', '.').' €' : ''),
-            ]);
-
-            // Eingangsbestätigung per E-Mail senden (§ 356a BGB)
-            // Dispatcher übernimmt: Synthetic-/Missing-Adresse-Checks, Logging, Exception-Kapselung.
-            // Ein Fehler beim Mailversand darf den Widerruf nicht zurückrollen.
-            $this->mailDispatcher->sendToAddress(
-                $member,
-                new WithdrawalConfirmationMail(
-                    $member,
-                    $membership->fresh(),
-                    $member->gym,
-                    [
-                        'withdrawal_date' => now()->format('d.m.Y'),
-                        'withdrawal_time' => now()->format('H:i'),
-                        'refund_amount' => $refundAmount,
-                    ]
-                ),
+            $refundAmount = $membershipService->withdraw(
+                $membership,
                 $confirmationEmail,
+                source: 'admin_withdrawal',
+                note: 'Widerrufen am '.now()->format('d.m.Y H:i').' (manuell durch Admin)',
             );
-
-            DB::commit();
-
-            Log::info('Contract withdrawn manually by admin', [
-                'member_id' => $member->id,
-                'membership_id' => $membership->id,
-                'admin_user_id' => auth()->id(),
-                'refund_amount' => $refundAmount,
-            ]);
-
-            $successMessage = 'Die Mitgliedschaft wurde erfolgreich widerrufen.';
-            if ($refundAmount > 0) {
-                $successMessage .= ' Erstattung von '.number_format($refundAmount, 2, ',', '.').' € wurde initiiert.';
-            }
-
-            return back()->with('success', $successMessage);
         } catch (\Exception $e) {
-            DB::rollBack();
-
             Log::error('Manual contract withdrawal failed', [
                 'member_id' => $member->id,
                 'membership_id' => $membership->id,
+                'admin_user_id' => auth()->id(),
                 'error' => $e->getMessage(),
             ]);
 
@@ -714,6 +734,13 @@ class MembershipController extends Controller
                 'error' => 'Der Widerruf konnte nicht durchgeführt werden: '.$e->getMessage(),
             ]);
         }
+
+        $successMessage = 'Die Mitgliedschaft wurde erfolgreich widerrufen.';
+        if ($refundAmount > 0) {
+            $successMessage .= ' Erstattung von '.number_format($refundAmount, 2, ',', '.').' € wurde initiiert.';
+        }
+
+        return back()->with('success', $successMessage);
     }
 
     /**
@@ -806,13 +833,13 @@ class MembershipController extends Controller
     /**
      * Cancel a booked recurring add-on, or revoke a pending cancellation.
      *
-     * Recurring add-ons are cancellable to the end of the current billing
-     * period, so the service stays usable until then and only the following
-     * period is no longer billed. Billing periods are anchored to the
-     * membership start date and only match calendar months when the contract
-     * itself started on the 1st.
+     * The owner picks the date the cancellation takes effect; it defaults to
+     * the end of the current calendar month in the UI. No notice period is
+     * enforced here — the operator decides — the date only has to be today or
+     * later. Charges already scheduled for periods starting after that date are
+     * cancelled, so an add-on that runs out during a trial is never billed.
      */
-    public function toggleAddonCancellation(Request $request, Member $member, Membership $membership, Addon $addon)
+    public function toggleAddonCancellation(Request $request, Member $member, Membership $membership, Addon $addon, PaymentService $paymentService)
     {
         $this->authorize('update', $membership);
 
@@ -837,19 +864,52 @@ class MembershipController extends Controller
         }
 
         $isCancelled = $pivot->cancelled_at !== null;
-        $effectiveAt = $membership->billingPeriodEnd();
 
-        $membership->addons()->updateExistingPivot($addon->id, [
-            'cancelled_at' => $isCancelled ? null : now(),
-            'cancellation_effective_at' => $isCancelled ? null : $effectiveAt?->toDateString(),
-            'cancelled_by' => $isCancelled ? null : $request->user()->id,
+        // It ends with the cancelled contract and only comes back when that
+        // cancellation is revoked.
+        if ($isCancelled && $pivot->cancelled_with_membership) {
+            return back()->withErrors([
+                'error' => 'Dieses Add-on endet mit dem gekündigten Vertrag. Nehmen Sie dafür die Kündigung des Vertrags zurück.',
+            ]);
+        }
+
+        // Revoking restores the previous state and takes no date.
+        if ($isCancelled) {
+            $membership->addons()->updateExistingPivot($addon->id, [
+                'cancelled_at' => null,
+                'cancellation_effective_at' => null,
+                'cancelled_by' => null,
+            ]);
+
+            return back()->with('success', 'Die Kündigung des Add-ons wurde zurückgenommen.');
+        }
+
+        $validated = $request->validate([
+            'cancellation_effective_at' => 'required|date|after_or_equal:today',
+        ], [
+            'cancellation_effective_at.required' => 'Bitte geben Sie ein Kündigungsdatum an.',
+            'cancellation_effective_at.after_or_equal' => 'Das Kündigungsdatum darf nicht in der Vergangenheit liegen.',
         ]);
 
-        return back()->with(
-            'success',
-            $isCancelled
-                ? 'Die Kündigung des Add-ons wurde zurückgenommen.'
-                : 'Add-on wurde zum '.$effectiveAt?->format('d.m.Y').' gekündigt.'
-        );
+        $effectiveAt = Carbon::parse($validated['cancellation_effective_at'])->startOfDay();
+
+        $membership->addons()->updateExistingPivot($addon->id, [
+            'cancelled_at' => now(),
+            'cancellation_effective_at' => $effectiveAt->toDateString(),
+            'cancelled_by' => $request->user()->id,
+        ]);
+
+        // Payments are pre-created for the coming weeks, so the rows already
+        // written for periods after the cancellation have to be voided.
+        $canceledPayments = $paymentService->cancelScheduledAddonPayments($membership, $addon, $effectiveAt);
+
+        $message = 'Add-on wurde zum '.$effectiveAt->format('d.m.Y').' gekündigt.';
+
+        if ($canceledPayments > 0) {
+            $message .= ' '.$canceledPayments.' vorgemerkte '
+                .($canceledPayments === 1 ? 'Zahlung wurde' : 'Zahlungen wurden').' storniert.';
+        }
+
+        return back()->with('success', $message);
     }
 }

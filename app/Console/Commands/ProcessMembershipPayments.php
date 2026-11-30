@@ -100,6 +100,8 @@ class ProcessMembershipPayments extends Command
             'errors' => [],
         ];
 
+        // Gyms whose trial has expired without an active subscription are
+        // skipped, every query below is limited to gyms with active access
         try {
             // 1. Process due payments
             $this->info('Step 1: Processing due payments...');
@@ -152,12 +154,23 @@ class ProcessMembershipPayments extends Command
             'errors' => [],
         ];
 
-        $query = Payment::where('status', 'pending')
+        $query = Payment::ofGymsWithActiveAccess()
+            ->where('status', 'pending')
+            // Payment links and manual methods (cash, bank transfer, ...) are
+            // settled by the member and must never be charged by the scheduler.
+            // Zero-amount payments are included regardless of the method, since
+            // they are marked as paid without any collection.
+            ->where(function ($q) {
+                $q->where('amount', 0)
+                    ->orWhereNull('payment_method')
+                    ->orWhereNotIn('payment_method', ['mollie_paymentlink', ...PaymentMethod::MANUAL_TYPES]);
+            })
             // Dunning fees are never collected: the member is in arrears by
             // definition, so another direct debit would most likely bounce and
             // it would ignore the payment period granted in the dunning mail.
             // The fee stays an open claim and travels with the next level or
-            // the handover to the collection partner.
+            // the handover to the collection partner. Kept as a separate group
+            // so that not even the zero-amount branch above can pick one up.
             ->where(function ($q) {
                 $q->whereNull('payment_method')
                     ->orWhere('payment_method', '!=', self::DUNNING_FEE_METHOD);
@@ -180,7 +193,7 @@ class ProcessMembershipPayments extends Command
             $query->where('member_id', $memberId);
         }
 
-        $duePayments = $query->with(['member', 'membership', 'member.defaultPaymentMethod'])
+        $duePayments = $query->with(['member', 'membership', 'member.defaultPaymentMethod', 'member.paymentMethods'])
             ->get();
 
         $this->info("Found {$duePayments->count()} due payments to process");
@@ -227,11 +240,17 @@ class ProcessMembershipPayments extends Command
             return;
         }
 
+        // Nothing to collect: a zero-amount payment is settled right away,
+        // no matter which payment method it was booked with.
+        if ($this->markZeroAmountPaymentAsPaid($payment)) {
+            return;
+        }
+
         $member = $payment->member;
-        $paymentMethod = $member->defaultPaymentMethod;
+        $paymentMethod = $this->paymentService->resolveCollectionPaymentMethod($payment);
 
         if (! $paymentMethod) {
-            throw new \Exception("No default payment method for member #{$member->id}");
+            throw new \Exception("No payment method to collect payment #{$payment->id} for member #{$member->id}");
         }
 
         if ($paymentMethod->status !== 'active') {
@@ -263,14 +282,7 @@ class ProcessMembershipPayments extends Command
                     $this->info("→ Payment #{$payment->id} fully covered by credit");
                 }
 
-                if ($payment->membership_id) {
-                    $membership = $payment->membership;
-                    if ($membership && $membership->status !== 'active') {
-                        if (! $membership->activateMembership()) {
-                            $membership->update(['status' => 'active']);
-                        }
-                    }
-                }
+                $this->activateMembershipOfPayment($payment);
 
                 DB::commit();
 
@@ -312,6 +324,74 @@ class ProcessMembershipPayments extends Command
         } catch (\Exception $e) {
             DB::rollBack();
             throw $e;
+        }
+    }
+
+    /**
+     * Mark a payment with an amount of zero as paid.
+     *
+     * There is nothing to collect, so neither a payment method nor a pause
+     * check is needed. This applies to every payment method, including
+     * payment links and manual methods the scheduler never collects.
+     *
+     * @return bool True when the payment was handled and must not be collected.
+     */
+    protected function markZeroAmountPaymentAsPaid(Payment $payment): bool
+    {
+        if (round((float) $payment->amount, 2) !== 0.0) {
+            return false;
+        }
+
+        if ($this->testMode) {
+            $this->logTestAction('payment_mark_paid_zero_amount', [
+                'payment_id' => $payment->id,
+                'member_id' => $payment->member_id,
+                'method' => $payment->payment_method,
+            ]);
+
+            return true;
+        }
+
+        DB::transaction(function () use ($payment) {
+            $payment->update([
+                'status' => 'paid',
+                'paid_date' => now(),
+                'metadata' => array_merge($payment->metadata ?? [], [
+                    'paid_reason' => 'zero_amount',
+                ]),
+            ]);
+
+            $this->activateMembershipOfPayment($payment);
+        });
+
+        if ($this->verboseLog) {
+            $this->info("→ Marked zero-amount payment #{$payment->id} as paid");
+        }
+
+        Log::info('Zero-amount payment marked as paid', [
+            'payment_id' => $payment->id,
+            'member_id' => $payment->member_id,
+            'payment_method' => $payment->payment_method,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Activate the membership a settled payment belongs to, if it is not active yet.
+     */
+    protected function activateMembershipOfPayment(Payment $payment): void
+    {
+        if (! $payment->membership_id) {
+            return;
+        }
+
+        $membership = $payment->membership;
+
+        if ($membership && $membership->status !== 'active') {
+            if (! $membership->activateMembership()) {
+                $membership->update(['status' => 'active']);
+            }
         }
     }
 
@@ -448,7 +528,8 @@ class ProcessMembershipPayments extends Command
 
         // Get active memberships that need upcoming payments
         // Exclude free trial memberships (no payments needed for those)
-        $query = Membership::where('status', 'active')
+        $query = Membership::ofGymsWithActiveAccess()
+            ->where('status', 'active')
             ->whereDate('start_date', '<=', Carbon::today())
             ->whereHas('membershipPlan', function ($q) {
                 $q->where('is_free_trial_plan', false)
@@ -728,7 +809,8 @@ class ProcessMembershipPayments extends Command
 
         // Get memberships expiring within the next month
         // Schließt bereits expired/cancelled und Gratis-Mitgliedschaften aus
-        $expiringMemberships = Membership::whereIn('status', ['active', 'paused'])
+        $expiringMemberships = Membership::ofGymsWithActiveAccess()
+            ->whereIn('status', ['active', 'paused'])
             ->whereNotNull('end_date')
             ->whereDate('end_date', '<=', Carbon::today()->addMonth())
             ->whereNull('cancellation_date') // Keine gekündigten
@@ -820,16 +902,17 @@ class ProcessMembershipPayments extends Command
         $autoRenewType = $plan->auto_renew_type ?? 'indefinite';
 
         // German Fair Consumer Contracts Act (from 01.03.2022):
-        // Renewal is always indefinite or monthly, regardless of the initial term.
-        // Extending by another full initial term is not permitted.
-        if ($autoRenewType === 'indefinite') {
+        // Renewal is indefinite or monthly, regardless of the initial term. Only
+        // legacy contracts concluded before the cutoff keep a fixed renewal term.
+        $renewalMonths = $membership->renewalMonths();
+
+        if ($renewalMonths === null) {
             // Indefinite: end_date is set to null
             $newEndDate = null;
         } else {
-            // Monthly rollover: extend by one month
             $newEndDate = $membership->end_date->copy()
                 ->addDay()
-                ->addMonths(1)
+                ->addMonths($renewalMonths)
                 ->subDay();
         }
 
@@ -917,7 +1000,8 @@ class ProcessMembershipPayments extends Command
         foreach ($notificationDays as $days) {
             $expiringDate = Carbon::today()->addDays($days);
 
-            $memberships = Membership::where('status', 'active')
+            $memberships = Membership::ofGymsWithActiveAccess()
+                ->where('status', 'active')
                 ->whereDate('end_date', $expiringDate)
                 ->whereNull('cancellation_date')
                 ->with(['member', 'membershipPlan'])

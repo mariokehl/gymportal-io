@@ -9,6 +9,7 @@
       :disabled="disabled"
       :maxlength="maxDisplayLength"
       :class="inputClasses"
+      :aria-invalid="validation.errors.length > 0 ? 'true' : undefined"
       type="text"
       autocomplete="off"
       spellcheck="false"
@@ -19,7 +20,7 @@
       <div
         v-for="error in validation.errors"
         :key="error"
-        class="text-red-600 text-sm flex items-center gap-1"
+        class="text-danger text-xs flex items-center gap-1"
       >
         <XCircle class="w-3 h-3 flex-shrink-0" />
         {{ error }}
@@ -28,14 +29,14 @@
 
     <!-- Success Message -->
     <div v-else-if="validation.isValid && modelValue" class="mt-1">
-      <div class="text-green-600 text-sm flex items-center gap-1">
+      <div class="text-success text-xs flex items-center gap-1">
         <CheckCircle class="w-3 h-3 flex-shrink-0" />
         Gültige IBAN für {{ validation.countryName }}
       </div>
     </div>
 
     <!-- Format Hint -->
-    <div v-if="showHint && !modelValue" class="mt-1 text-xs text-gray-500">
+    <div v-if="showHint && !modelValue" class="mt-1 text-xs text-ink-muted">
       {{ formatHint }}
     </div>
   </div>
@@ -43,8 +44,9 @@
 
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
-import { CheckCircle, XCircle } from 'lucide-vue-next'
+import { CheckCircle, XCircle } from '@lucide/vue'
 import { formatIbanDisplay } from '@/utils/formatters'
+import { MAX_FORMATTED_IBAN_LENGTH, cleanIban, validateIban as validateSepaIban } from '@/utils/iban'
 
 // Props
 const props = defineProps({
@@ -80,32 +82,15 @@ const emit = defineEmits(['update:modelValue', 'validation-change'])
 // Refs
 const inputRef = ref(null)
 
-// DACH Country formats
-const supportedCountries = {
-  'DE': { length: 22, name: 'Deutschland' },
-  'AT': { length: 20, name: 'Österreich' },
-  'CH': { length: 21, name: 'Schweiz' }
-}
+// Longest SEPA IBAN (Malta) including group spaces
+const maxDisplayLength = MAX_FORMATTED_IBAN_LENGTH
 
 // Computed
-const maxDisplayLength = computed(() => {
-  // Längste IBAN (DE) mit Leerzeichen: 22 + 5 Leerzeichen = 27
-  return 27
-})
-
-const inputClasses = computed(() => {
-  const baseClasses = 'w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 transition-colors'
-
-  if (validation.value.errors.length > 0) {
-    return `${baseClasses} border-red-300 focus:ring-red-500 focus:border-red-500`
-  }
-
-  if (validation.value.isValid) {
-    return `${baseClasses} border-green-300 focus:ring-green-500 focus:border-green-500`
-  }
-
-  return `${baseClasses} border-gray-300 focus:ring-indigo-500 focus:border-indigo-500`
-})
+// Border, focus and the error state (aria-invalid) come from `.field`.
+const inputClasses = computed(() => [
+  'field w-full px-3 py-2',
+  { 'border-success': validation.value.isValid && validation.value.errors.length === 0 },
+])
 
 // Reactive validation state
 const validation = ref({
@@ -121,107 +106,7 @@ const formattedValue = computed(() => {
   return formatIbanDisplay(props.modelValue)
 })
 
-/**
- * Entfernt alle Leerzeichen aus einer IBAN
- */
-const cleanIban = (iban) => {
-  if (!iban) return ''
-  return iban.replace(/\s/g, '').toUpperCase()
-}
-
-/**
- * MOD-97 Algorithmus für IBAN Prüfziffer-Validierung
- */
-const calculateIbanChecksum = (iban) => {
-  const cleanedIban = cleanIban(iban)
-
-  // Verschiebe die ersten 4 Zeichen ans Ende
-  const rearranged = cleanedIban.slice(4) + cleanedIban.slice(0, 4)
-
-  // Ersetze Buchstaben durch Zahlen (A=10, B=11, ..., Z=35)
-  let numericString = ''
-  for (let char of rearranged) {
-    if (char >= 'A' && char <= 'Z') {
-      numericString += (char.charCodeAt(0) - 'A'.charCodeAt(0) + 10).toString()
-    } else {
-      numericString += char
-    }
-  }
-
-  // MOD-97 Berechnung
-  let remainder = 0
-  for (let i = 0; i < numericString.length; i++) {
-    remainder = (remainder * 10 + parseInt(numericString[i])) % 97
-  }
-
-  return remainder
-}
-
-/**
- * Validiert eine IBAN für DACH-Region
- */
-const validateIban = (iban) => {
-  const result = {
-    isValid: false,
-    errors: [],
-    country: '',
-    countryName: ''
-  }
-
-  if (!iban) {
-    if (props.required) {
-      result.errors.push('IBAN ist erforderlich')
-    }
-    return result
-  }
-
-  const cleanedIban = cleanIban(iban)
-
-  // Mindestlänge prüfen
-  if (cleanedIban.length < 15) {
-    result.errors.push('IBAN ist zu kurz')
-    return result
-  }
-
-  // Grundformat prüfen
-  const formatRegex = /^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/
-  if (!formatRegex.test(cleanedIban)) {
-    result.errors.push('Ungültiges IBAN-Format')
-    return result
-  }
-
-  // Ländercode extrahieren
-  const countryCode = cleanedIban.slice(0, 2)
-  result.country = countryCode
-
-  // Nur DACH-Länder unterstützen
-  if (!supportedCountries[countryCode]) {
-    result.errors.push(`Nur Deutschland (DE), Österreich (AT) und Schweiz (CH) werden unterstützt`)
-    return result
-  }
-
-  const countryFormat = supportedCountries[countryCode]
-  result.countryName = countryFormat.name
-
-  // Länderspezifische Länge prüfen
-  if (cleanedIban.length !== countryFormat.length) {
-    result.errors.push(
-      `IBAN für ${countryFormat.name} muss ${countryFormat.length} Zeichen haben (aktuell: ${cleanedIban.length})`
-    )
-    return result
-  }
-
-  // Prüfziffer validieren
-  const checksum = calculateIbanChecksum(cleanedIban)
-  if (checksum !== 1) {
-    result.errors.push('Ungültige Prüfziffer')
-    return result
-  }
-
-  // Alles OK
-  result.isValid = true
-  return result
-}
+const validateIban = (iban) => validateSepaIban(iban, { required: props.required })
 
 /**
  * Behandelt Eingabe mit automatischer Formatierung

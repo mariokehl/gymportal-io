@@ -8,8 +8,10 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
@@ -24,6 +26,23 @@ class Member extends Authenticatable
      * niemals angeschrieben werden.
      */
     public const SYNTHETIC_EMAIL_DOMAIN = '@import.local';
+
+    public const STATUS_LABELS = [
+        'active' => 'Aktiv',
+        'inactive' => 'Inaktiv',
+        'paused' => 'Pausiert',
+        'overdue' => 'Überfällig',
+        'pending' => 'Ausstehend',
+        'blocked' => 'Gesperrt',
+        'extern' => 'Extern',
+    ];
+
+    /**
+     * Correlated subquery of the open items (OPOS) of a member: the total of
+     * chargebacks without a settling payment (settlement.notes holds the
+     * mollie_payment_id of the chargeback). Select it with selectSub().
+     */
+    public const OUTSTANDING_BALANCE_SQL = 'SELECT COALESCE(SUM(ABS(cb.amount)), 0) FROM payments cb WHERE cb.member_id = members.id AND cb.status = \'chargeback\' AND NOT EXISTS (SELECT 1 FROM payments settlement WHERE settlement.notes = cb.mollie_payment_id AND settlement.status = \'paid\')';
 
     protected $fillable = [
         'gym_id',
@@ -104,6 +123,7 @@ class Member extends Authenticatable
         return $this->belongsTo(User::class, 'age_verified_by');
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.52')]
     public function guestAccessGrantedByUser()
     {
         return $this->belongsTo(User::class, 'guest_access_granted_by');
@@ -120,6 +140,7 @@ class Member extends Authenticatable
     /**
      * Mitglieder, für die dieses Mitglied der gesetzliche Vertreter ist
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.52')]
     public function dependents()
     {
         return $this->hasMany(Member::class, 'legal_guardian_member_id');
@@ -145,6 +166,7 @@ class Member extends Authenticatable
     /**
      * Prüft ob ein gesetzlicher Vertreter hinterlegt ist
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.52')]
     public function hasLegalGuardian(): bool
     {
         return $this->legal_guardian_member_id !== null ||
@@ -160,7 +182,7 @@ class Member extends Authenticatable
         return $this->update([
             'age_verified' => true,
             'age_verified_at' => now(),
-            'age_verified_by' => $verifiedBy ?? auth()->id(),
+            'age_verified_by' => $verifiedBy,
         ]);
     }
 
@@ -242,6 +264,98 @@ class Member extends Authenticatable
 
         // Fallback: Erste aktive Mitgliedschaft (auch wenn sie noch nicht begonnen hat)
         return $this->memberships()->where('status', 'active')->first();
+    }
+
+    /**
+     * Whether this member may currently use an add-on.
+     *
+     * Asked across all of the member's memberships at once, because a booked
+     * add-on hangs on the membership it was sold with, which is not
+     * necessarily the one granting access today. A free trial period bridging
+     * the gap until a paid contract starts on the 1st is its own membership
+     * record and carries no add-ons, while the add-on sits on the paid
+     * contract that has not started yet. Asking only the membership the
+     * scanner matched would deny the service for the whole trial period,
+     * although the member booked and — for included add-ons — already pays
+     * for it.
+     *
+     * What decides usability is therefore the booking, not the contract's
+     * start date:
+     *
+     * - trial_rest_of_month grants the remainder of the booking month for
+     *   free, so the service is usable from the day it was booked — the same
+     *   boundary ProcessMembershipPayments applies when it skips that first
+     *   period.
+     * - Without that trial, a booking on a contract that has not started yet
+     *   unlocks nothing before the contract runs. A tariff change booked for
+     *   1.12. must not open the dispenser in September.
+     * - A cancelled add-on stays usable until the end of the period it was
+     *   last billed for, and add-ons deactivated gym-wide never count.
+     */
+    public function hasActiveAddon(int $addonId): bool
+    {
+        return $this->activeAddonsQuery([$addonId])->exists();
+    }
+
+    /**
+     * The first of $addonIds this member may currently use, in the given
+     * order, or null if none. Same rules as hasActiveAddon().
+     *
+     * @param  array<int>  $addonIds
+     */
+    public function firstActiveAddonId(array $addonIds): ?int
+    {
+        if ($addonIds === []) {
+            return null;
+        }
+
+        $usable = $this->activeAddonsQuery($addonIds)
+            ->distinct()
+            ->pluck('addon_membership.addon_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        foreach ($addonIds as $addonId) {
+            if (in_array((int) $addonId, $usable, true)) {
+                return (int) $addonId;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Bookings of $addonIds the member may use today, see hasActiveAddon().
+     *
+     * @param  array<int>  $addonIds
+     */
+    private function activeAddonsQuery(array $addonIds): QueryBuilder
+    {
+        $today = now()->startOfDay();
+
+        return DB::table('addon_membership')
+            ->join('addons', 'addons.id', '=', 'addon_membership.addon_id')
+            ->join('memberships', 'memberships.id', '=', 'addon_membership.membership_id')
+            ->where('memberships.member_id', $this->id)
+            ->whereNull('memberships.deleted_at')
+            ->whereIn('addon_membership.addon_id', $addonIds)
+            ->where('addons.is_active', true)
+            // Booked, and its free trial month or its contract has begun.
+            // booked_at carries the real booking date on imported contracts and
+            // is null for everything booked here, where created_at is it.
+            ->whereRaw(
+                'DATE(COALESCE(addon_membership.booked_at, addon_membership.created_at)) <= ?',
+                [$today->toDateString()]
+            )
+            ->where(function ($query) use ($today) {
+                $query->where('addons.trial_rest_of_month', true)
+                    ->orWhereDate('memberships.start_date', '<=', $today);
+            })
+            // Cancelled add-ons stay usable until the paid period runs out.
+            ->where(function ($query) use ($today) {
+                $query->whereNull('addon_membership.cancellation_effective_at')
+                    ->orWhereDate('addon_membership.cancellation_effective_at', '>=', $today);
+            });
     }
 
     /**
@@ -340,6 +454,7 @@ class Member extends Authenticatable
     /**
      * Encrypted, tamper-evident credit ledger entries ("Guthaben").
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.97')]
     public function creditLedgers(): HasMany
     {
         return $this->hasMany(MemberCreditLedger::class)->orderBy('id');
@@ -416,18 +531,24 @@ class Member extends Authenticatable
      */
     public function scopeHasOutstandingBalance($query)
     {
-        return $query->whereExists(function ($q) {
-            $q->select(DB::raw(1))
-                ->from('payments as cb')
-                ->whereColumn('cb.member_id', 'members.id')
-                ->where('cb.status', 'chargeback')
-                ->whereNotExists(function ($sub) {
-                    $sub->select(DB::raw(1))
-                        ->from('payments as settlement')
-                        ->whereColumn('settlement.notes', 'cb.mollie_payment_id')
-                        ->where('settlement.status', 'paid');
-                });
-        });
+        return $query->whereExists(fn ($q) => self::unsettledChargebacks($q->select(DB::raw(1))));
+    }
+
+    /**
+     * Restricts a subquery to the unsettled chargebacks of the outer member
+     * row — the rows behind OUTSTANDING_BALANCE_SQL.
+     */
+    public static function unsettledChargebacks(QueryBuilder $query): QueryBuilder
+    {
+        return $query->from('payments as cb')
+            ->whereColumn('cb.member_id', 'members.id')
+            ->where('cb.status', 'chargeback')
+            ->whereNotExists(function ($sub) {
+                $sub->select(DB::raw(1))
+                    ->from('payments as settlement')
+                    ->whereColumn('settlement.notes', 'cb.mollie_payment_id')
+                    ->where('settlement.status', 'paid');
+            });
     }
 
     public function checkIns()
@@ -458,6 +579,7 @@ class Member extends Authenticatable
             ->where('sepa_mandate_status', 'active');
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function pendingSepaPaymentMethod(): HasOne
     {
         return $this->hasOne(PaymentMethod::class)
@@ -466,6 +588,7 @@ class Member extends Authenticatable
     }
 
     // SEPA-spezifische Methoden
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function hasActiveSepaMandate(): bool
     {
         return $this->activeSepaPaymentMethod !== null;
@@ -494,6 +617,7 @@ class Member extends Authenticatable
         return $sepaPayment ? $sepaPayment->sepa_mandate_status_text : null;
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function hasPendingSepaMandate(): bool
     {
         return $this->sepaPaymentMethods()
@@ -510,6 +634,11 @@ class Member extends Authenticatable
     public function isActive(): bool
     {
         return $this->status === 'active';
+    }
+
+    public function isExtern(): bool
+    {
+        return $this->status === 'extern';
     }
 
     public function activateMember(): bool
@@ -537,14 +666,7 @@ class Member extends Authenticatable
     // Erweiterte Status-Attribute
     public function getStatusTextAttribute()
     {
-        return [
-            'active' => 'Aktiv',
-            'inactive' => 'Inaktiv',
-            'paused' => 'Pausiert',
-            'overdue' => 'Überfällig',
-            'pending' => 'Ausstehend',
-            'blocked' => 'Gesperrt',
-        ][$this->status] ?? $this->status;
+        return self::STATUS_LABELS[$this->status] ?? $this->status;
     }
 
     public function getStatusColorAttribute()
@@ -556,6 +678,7 @@ class Member extends Authenticatable
             'overdue' => 'red',
             'pending' => 'orange',
             'blocked' => 'black',
+            'extern' => 'blue',
         ][$this->status] ?? 'gray';
     }
 
@@ -568,6 +691,7 @@ class Member extends Authenticatable
             'overdue' => 'Zahlung ist überfällig',
             'pending' => 'Mitgliedschaft wartet auf Aktivierung (z.B. Zahlungsbestätigung oder SEPA-Mandat)',
             'blocked' => 'Mitglied ist gesperrt (Sperrliste)',
+            'extern' => 'Laufkunde, kein reguläres Mitglied',
             default => 'Unbekannter Status'
         };
     }
@@ -634,9 +758,56 @@ class Member extends Authenticatable
         return $this->birth_date ? $this->birth_date->age : null;
     }
 
+    /**
+     * Whether the member has reached the given age. Without a birth date the
+     * age is unknown and the answer is no.
+     */
+    public function hasReachedAge(int $years): bool
+    {
+        return $this->birth_date !== null && $this->birth_date->age >= $years;
+    }
+
     public function getLastCheckInAttribute()
     {
+        // Serve from the eager-loaded relation when available to avoid an N+1 query.
+        if ($this->relationLoaded('checkIns')) {
+            return $this->checkIns->sortByDesc('check_in_time')->first();
+        }
+
         return $this->checkIns()->latest('check_in_time')->first();
+    }
+
+    /**
+     * Build the member payload used by the dashboard member list.
+     */
+    public function toDashboardArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'initials' => $this->initials,
+            'name' => $this->full_name,
+            'email' => $this->email,
+            'membership' => $this->activeMembershipPlanName(),
+            'status' => $this->status,
+            'last_check_in' => $this->last_check_in,
+            'age_verified' => $this->age_verified,
+            'age_verified_at' => $this->age_verified_at?->toISOString(),
+            'guest_access' => $this->guest_access,
+        ];
+    }
+
+    /**
+     * Name of the plan behind the active membership, or a marker when there is none.
+     */
+    public function activeMembershipPlanName(): string
+    {
+        $membership = $this->activeMembership();
+
+        if (! $membership) {
+            return '❌';
+        }
+
+        return $membership->membershipPlan?->name ?? 'Gelöschter Vertrag';
     }
 
     /**
@@ -658,6 +829,7 @@ class Member extends Authenticatable
     /**
      * Get recent status history (last 30 days)
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.4')]
     public function recentStatusHistory()
     {
         return $this->statusHistory()->where('created_at', '>=', now()->subDays(30));
@@ -666,6 +838,7 @@ class Member extends Authenticatable
     /**
      * Check if member was recently activated
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.4')]
     public function wasRecentlyActivated(): bool
     {
         return $this->statusHistory()
@@ -715,6 +888,7 @@ class Member extends Authenticatable
     /**
      * Check if member was paused due to overdue payment
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.4')]
     public function isPausedDueToOverdue(): bool
     {
         if ($this->status !== 'paused') {
@@ -753,6 +927,7 @@ class Member extends Authenticatable
             'overdue' => ['active', 'inactive'],
             'pending' => ['active', 'inactive'],
             'blocked' => ['active', 'inactive'],
+            'extern' => ['inactive'],
         ];
 
         return $transitions[$current] ?? [];
@@ -773,6 +948,15 @@ class Member extends Authenticatable
             $reason,
             $metadata
         );
+    }
+
+    /**
+     * Limit the query to members of gyms that are in their trial or have an
+     * active subscription.
+     */
+    public function scopeOfGymsWithActiveAccess($query)
+    {
+        return $query->whereHas('gym', fn ($q) => $q->withActiveAccess());
     }
 
     // Erweiterte Scopes
@@ -799,6 +983,11 @@ class Member extends Authenticatable
     public function scopePending($query)
     {
         return $query->where('status', 'pending');
+    }
+
+    public function scopeExtern($query)
+    {
+        return $query->where('status', 'extern');
     }
 
     public function scopeFromWidget($query)
@@ -1071,6 +1260,7 @@ class Member extends Authenticatable
     /**
      * Führt einen Status-Wechsel durch (wenn erlaubt)
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.4')]
     public function changeStatusTo(string $newStatus, ?string $reason = null): bool
     {
         $validation = $this->validateStatusChange($newStatus);
@@ -1211,6 +1401,14 @@ class Member extends Authenticatable
     }
 
     /**
+     * Get the member's additional NFC tags
+     */
+    public function nfcTags(): HasManyThrough
+    {
+        return $this->hasManyThrough(MemberNfcTag::class, MemberAccessConfig::class);
+    }
+
+    /**
      * Get linked devices for the member (branded app)
      */
     public function devices()
@@ -1234,6 +1432,7 @@ class Member extends Authenticatable
     /**
      * Check if member has any active access method
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function hasActiveAccessMethod(): bool
     {
         $config = $this->accessConfig;
@@ -1280,6 +1479,7 @@ class Member extends Authenticatable
      *
      * @deprecated v0.0.53 Use {@see MemberController::generateQrCode()} instead.
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function generateQrCodeData(): string
     {
         $timestamp = time();
@@ -1298,6 +1498,7 @@ class Member extends Authenticatable
     /**
      * Get recent access attempts
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function getRecentAccessAttempts(int $limit = 10)
     {
         return $this->accessLogs()
@@ -1310,6 +1511,7 @@ class Member extends Authenticatable
     /**
      * Get access statistics
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function getAccessStatistics(?string $period = '30d'): array
     {
         return MemberAccessLog::getMemberStatistics($this->id, $period);
@@ -1318,6 +1520,7 @@ class Member extends Authenticatable
     /**
      * Log successful access
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function logSuccessfulAccess(string $service, string $method, ?string $deviceId = null): void
     {
         MemberAccessLog::create([
@@ -1346,6 +1549,7 @@ class Member extends Authenticatable
     /**
      * Log failed access attempt
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function logFailedAccess(string $service, string $method, string $reason, ?string $deviceId = null): void
     {
         MemberAccessLog::create([
@@ -1367,6 +1571,7 @@ class Member extends Authenticatable
     /**
      * Check if member has NFC configured
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.13')]
     public function hasNfcConfigured(): bool
     {
         return $this->accessConfig &&
@@ -1481,6 +1686,7 @@ class Member extends Authenticatable
     /**
      * Gibt Status-Statistiken zurück
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.4')]
     public function getStatusStatistics(): array
     {
         return [

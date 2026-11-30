@@ -4,11 +4,11 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Gym;
-use App\Models\Member;
-use App\Models\MembershipPlan;
 use App\Models\User;
 use App\Rules\SafeCss;
 use App\Services\CssSanitizer;
+use App\Services\GymRemovalService;
+use App\Services\OrganizationSwitchRedirectService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -74,50 +74,31 @@ class GymController extends Controller
         }
     }
 
-    public function remove(Gym $gym)
+    public function remove(Gym $gym, GymRemovalService $gymRemovalService)
     {
         $this->authorize('delete', $gym);
 
         /** @var User $user */
         $user = Auth::user();
 
-        /** @var Gym|null $gym */
-        $gym = $user->ownedGyms()->find($gym->id);
-
-        // Set next possible gym in user
-        $nextGym = $user->ownedGyms()->first();
-
-        $user->update(['current_gym_id' => $nextGym->id]);
-
-        // Remove entity
-        $gym->delete();
+        $gymRemovalService->remove($user, $gym);
 
         return redirect()
             ->route('dashboard')
             ->with('success', 'Organisation wurde entfernt!');
     }
 
-    /**
-     * Where a switch may land besides the dashboard.
-     *
-     * An allowlist rather than a free-form URL: the target comes from the
-     * client, and an open redirect here would carry a logged-in session.
-     * Each entry maps to a route name plus the kind of id it expects.
-     */
-    private const SWITCH_TARGETS = [
-        'member' => ['route' => 'members.show', 'model' => Member::class],
-        'contract' => ['route' => 'contracts.edit', 'model' => MembershipPlan::class],
-    ];
-
-    public function switchOrganization(Request $request)
+    public function switchOrganization(Request $request, OrganizationSwitchRedirectService $redirects)
     {
         /** @var User $user */
         $user = Auth::user();
 
         $validated = $request->validate([
             'gym_id' => 'required|exists:gyms,id',
-            'target' => ['nullable', Rule::in(array_keys(self::SWITCH_TARGETS))],
+            'target' => ['nullable', Rule::in(array_keys(OrganizationSwitchRedirectService::TARGETS))],
             'target_id' => ['nullable', 'required_with:target', 'integer'],
+            // Path the user was on, kept after the switch when allowed there.
+            'return_to' => ['nullable', 'string', 'max:2048'],
         ]);
 
         $gym = Gym::findOrFail($validated['gym_id']);
@@ -128,40 +109,13 @@ class GymController extends Controller
 
         $user->update(['current_gym_id' => $gym->id]);
 
-        return redirect()->to($this->switchRedirectUrl($gym, $validated));
-    }
-
-    /**
-     * Resolve where the switch lands.
-     *
-     * Falls back to the dashboard whenever the requested target does not exist
-     * in the gym just switched into — the id is user input, so it must never be
-     * trusted to point at another organisation's record.
-     *
-     * @param  array{target?: string|null, target_id?: int|null}  $validated
-     */
-    private function switchRedirectUrl(Gym $gym, array $validated): string
-    {
-        $target = $validated['target'] ?? null;
-
-        if (! $target) {
-            return route('dashboard');
-        }
-
-        $config = self::SWITCH_TARGETS[$target];
-
-        $belongsToGym = $config['model']::whereKey($validated['target_id'])
-            ->where('gym_id', $gym->id)
-            ->exists();
-
-        return $belongsToGym
-            ? route($config['route'], $validated['target_id'])
-            : route('dashboard');
+        return redirect()->to($redirects->resolve($user, $gym, $validated));
     }
 
     /**
      * PWA Theme Settings Page
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.9')]
     public function themeSettings(Gym $gym)
     {
         $this->authorize('update', $gym);
@@ -176,6 +130,7 @@ class GymController extends Controller
     /**
      * Update PWA Theme Settings
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.9')]
     public function updateTheme(Request $request, Gym $gym)
     {
         $this->authorize('update', $gym);

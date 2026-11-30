@@ -301,6 +301,37 @@ class PaymentService
     }
 
     /**
+     * Resolves the member's payment method a payment is collected with.
+     *
+     * The method stored on the payment wins, so a charge booked with a method
+     * other than the member's default (e.g. an add-on with its own method) is
+     * collected the way it was booked. The default only steps in when the
+     * payment names no method, or when the member has none or several active
+     * methods of that type, so the booked one can no longer be told apart.
+     */
+    public function resolveCollectionPaymentMethod(Payment $payment): ?PaymentMethod
+    {
+        $member = $payment->member;
+        $type = $payment->payment_method;
+
+        // 'credit' only marks a charge settled from the member's credit
+        // balance; any remainder is collected over the default method.
+        if ($type !== null && $type !== 'credit') {
+            // Expired or pending methods (e.g. a replaced mandate) can't be
+            // collected and must neither win nor make the booked one ambiguous.
+            $matching = $member->paymentMethods
+                ->where('type', $type)
+                ->where('status', 'active');
+
+            if ($matching->count() === 1) {
+                return $matching->first();
+            }
+        }
+
+        return $member->defaultPaymentMethod;
+    }
+
+    /**
      * Erstellt die nächste wiederkehrende Zahlung
      */
     public function createNextRecurringPayment(
@@ -742,6 +773,7 @@ class PaymentService
      *
      * @deprecated Diese Funktion wird aktuell nicht verwendet, da die Logik in PaymentController->markAsPaid ausgelagert wurde
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function markPaymentAsPaid(Payment $payment, array $metadata = []): bool
     {
         try {
@@ -855,6 +887,60 @@ class PaymentService
                 'status' => 'canceled',
                 'notes' => DB::raw("CONCAT(COALESCE(notes, ''), ' | Storniert aufgrund Widerruf am ".now()->format('d.m.Y H:i')."')"),
             ]);
+    }
+
+    /**
+     * Cancel the scheduled charges of a cancelled add-on.
+     *
+     * Recurring add-on payments are pre-created for the days ahead the billing
+     * run looks at, so cancelling an add-on has to clear the rows that were
+     * already written for periods starting after the cancellation takes effect
+     * — the billing run's own check only stops future ones from being created.
+     *
+     * Only untouched charges are cancelled: a payment already handed to Mollie
+     * or booked through a transaction is left alone, since money may have moved
+     * for it already.
+     *
+     * @param  Carbon  $effectiveAt  Last day the add-on is still billable
+     * @return int Number of cancelled payments
+     */
+    public function cancelScheduledAddonPayments(
+        Membership $membership,
+        Addon $addon,
+        Carbon $effectiveAt
+    ): int {
+        $payments = $membership->payments()
+            ->where('metadata->addon_id', $addon->id)
+            ->where('status', 'pending')
+            ->whereNull('mollie_payment_id')
+            ->whereNull('transaction_id')
+            ->whereDate('due_date', '>', $effectiveAt->toDateString())
+            ->get();
+
+        $note = 'Storniert wegen Add-on-Kündigung zum '.$effectiveAt->format('d.m.Y');
+
+        foreach ($payments as $payment) {
+            // Updated row by row rather than in bulk: metadata is a JSON cast
+            // and has to be merged, not overwritten.
+            $payment->update([
+                'status' => 'canceled',
+                'canceled_at' => now(),
+                'notes' => trim(trim((string) $payment->notes).' | '.$note, ' |'),
+                'metadata' => array_merge($payment->metadata ?? [], [
+                    'canceled_reason' => 'addon_cancelled',
+                    'cancellation_effective_at' => $effectiveAt->toDateString(),
+                ]),
+            ]);
+        }
+
+        Log::info('Scheduled add-on payments cancelled', [
+            'membership_id' => $membership->id,
+            'addon_id' => $addon->id,
+            'effective_at' => $effectiveAt->toDateString(),
+            'canceled_count' => $payments->count(),
+        ]);
+
+        return $payments->count();
     }
 
     /**

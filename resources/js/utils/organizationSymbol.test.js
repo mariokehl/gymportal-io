@@ -3,6 +3,7 @@ import {
     DEFAULT_SYMBOL_COLOR,
     SYMBOL_COLORS,
     SYMBOL_EMOJIS,
+    findOrganization,
     resolveSymbol,
     symbolTileStyle,
 } from './organizationSymbol'
@@ -72,5 +73,24 @@ describe('palettes', () => {
 
     it('offers a unique set of emojis', () => {
         expect(new Set(SYMBOL_EMOJIS).size).toBe(SYMBOL_EMOJIS.length)
+    })
+})
+
+describe('findOrganization', () => {
+    const organizations = [
+        { id: 1, name: 'FitZone München' },
+        { id: 2, name: 'FitZone Berlin' },
+    ]
+
+    it('finds the organisation regardless of id type', () => {
+        expect(findOrganization(organizations, 2).name).toBe('FitZone Berlin')
+        expect(findOrganization(organizations, '1').name).toBe('FitZone München')
+    })
+
+    it('returns null for unknown or missing ids', () => {
+        expect(findOrganization(organizations, 99)).toBeNull()
+        expect(findOrganization(organizations, null)).toBeNull()
+        expect(findOrganization(organizations, undefined)).toBeNull()
+        expect(findOrganization(undefined, 1)).toBeNull()
     })
 })

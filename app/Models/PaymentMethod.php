@@ -114,6 +114,12 @@ class PaymentMethod extends Model
 
     public const MAX_EXECUTION_OFFSET = 30;
 
+    /**
+     * Payment method types the member settles on their own. A payment booked
+     * with one of them is never collected by the payment run.
+     */
+    public const MANUAL_TYPES = ['cash', 'banktransfer', 'mollie_banktransfer', 'invoice', 'standingorder'];
+
     protected function iban(): Attribute
     {
         return Attribute::make(
@@ -191,14 +197,32 @@ class PaymentMethod extends Model
 
     public function getMaskedIbanAttribute()
     {
-        if (! $this->iban) {
+        return self::maskIban($this->iban);
+    }
+
+    /**
+     * Masks an IBAN, keeping country code, check digits and the last four
+     * characters, grouped in blocks of four (e.g. "DE89 **** **** **** **30 00").
+     *
+     * Shared with account data fetched from Mollie, so the full IBAN never has
+     * to leave the server just to be displayed.
+     */
+    public static function maskIban(?string $iban): ?string
+    {
+        $iban = strtoupper(preg_replace('/\s+/', '', (string) $iban));
+
+        if ($iban === '') {
             return null;
         }
-        $length = strlen($this->iban);
-        $visible = 4;
-        $masked = str_repeat('*', $length - $visible);
 
-        return substr($this->iban, 0, 2).$masked.substr($this->iban, -$visible);
+        $visible = 4;
+        $length = strlen($iban);
+
+        $masked = $length <= $visible * 2
+            ? str_repeat('*', $length)
+            : substr($iban, 0, $visible).str_repeat('*', $length - $visible * 2).substr($iban, -$visible);
+
+        return implode(' ', str_split($masked, 4));
     }
 
     public function getIsExpiredAttribute()
@@ -226,6 +250,7 @@ class PaymentMethod extends Model
         return $this->requires_mandate ?? false;
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function hasActiveSepaMandateRequired(): bool
     {
         return $this->requiresSepaMandate() &&
@@ -238,6 +263,7 @@ class PaymentMethod extends Model
                in_array($this->sepa_mandate_status, ['signed', 'active']);
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function markSepaMandateAsAcknowledged(): bool
     {
         if (! $this->requiresSepaMandate() || $this->sepa_mandate_status !== 'pending') {
@@ -296,6 +322,7 @@ class PaymentMethod extends Model
         return true;
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function revokeSepaMandate(?string $reason = null): bool
     {
         if (! $this->requiresSepaMandate() || ! in_array($this->sepa_mandate_status, ['signed', 'active'])) {

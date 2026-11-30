@@ -9,13 +9,20 @@ use App\Models\Gym;
 use App\Models\LoginCode;
 use App\Models\Member;
 use App\Models\MemberDevice;
+use App\Services\LoginCodeVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
 class AuthController extends Controller
 {
+    /**
+     * First branded app version that supports login across all locations of an owner.
+     */
+    private const CROSS_LOCATION_MIN_APP_VERSION = '1.0.2';
+
     public function sendLoginCode(Request $request, MemberMailDispatcher $mailDispatcher): JsonResponse
     {
         $request->validate([
@@ -40,9 +47,7 @@ class AuthController extends Controller
             return $gym;
         }
 
-        $member = Member::whereRaw('LOWER(email) = ?', [$email])
-                       ->where('gym_id', $gym->id)
-                       ->first();
+        $member = $this->findMembersByEmail($request, $gym, $email)->first();
 
         if (!$member) {
             // Rate limiting auch für ungültige E-Mails
@@ -62,6 +67,9 @@ class AuthController extends Controller
                 'error_code' => 'MEMBER_INACTIVE'
             ], 403);
         }
+
+        // The member may belong to another location of the same owner
+        $gym = $member->gym;
 
         // Check if member has a static login code configured (for App Store review)
         if ($member->accessConfig && $member->accessConfig->hasStaticLoginCode()) {
@@ -106,7 +114,17 @@ class AuthController extends Controller
             }
         }
 
+        // Per-account cap, independent of the client IP
+        if (! app(LoginCodeVerifier::class)->mayIssueCode($member)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Zu viele Anmeldecodes angefordert. Bitte versuche es später erneut.',
+                'error_code' => 'RATE_LIMITED',
+            ], 429);
+        }
+
         $loginCode = LoginCode::createForMember($member);
+        app(LoginCodeVerifier::class)->recordIssuedCode($member);
         $result = $mailDispatcher->sendToMember($member, new LoginCodeMail($loginCode, $member, $gym));
 
         if ($result->wasSkipped()) {
@@ -159,10 +177,12 @@ class AuthController extends Controller
             return $gym;
         }
 
-        /** @var Member $member */
-        $member = Member::whereRaw('LOWER(email) = ?', [$email])
-                       ->where('gym_id', $gym->id)
-                       ->first();
+        $candidates = $this->findMembersByEmail($request, $gym, $email);
+
+        // On multiple matches (same email at several locations) pick the member
+        // the code was issued for
+        /** @var Member|null $member */
+        $member = app(LoginCodeVerifier::class)->accountWithPendingCode($candidates);
 
         if (!$member) {
             RateLimiter::hit($key, 300);
@@ -173,6 +193,8 @@ class AuthController extends Controller
                 'error_code' => 'MEMBER_NOT_FOUND'
             ], 404);
         }
+
+        $gym = $member->gym;
 
         $hasStaticCode = $member->accessConfig && $member->accessConfig->hasStaticLoginCode();
 
@@ -187,7 +209,7 @@ class AuthController extends Controller
         // Check if member has a static login code configured
         if ($hasStaticCode) {
             // Verify against static code
-            if ($request->code !== $member->accessConfig->static_login_code) {
+            if (! app(LoginCodeVerifier::class)->checkStaticCode($member, $request->code)) {
                 RateLimiter::hit($key, 60);
 
                 return response()->json([
@@ -201,9 +223,7 @@ class AuthController extends Controller
             // (it can be reused for App Store review)
         } else {
             // Normal flow: check database login code
-            $loginCode = LoginCode::findValidCode($request->code, $member->id);
-
-            if (!$loginCode) {
+            if (! app(LoginCodeVerifier::class)->checkIssuedCode($member, $request->code)) {
                 RateLimiter::hit($key, 60);
 
                 return response()->json([
@@ -212,9 +232,6 @@ class AuthController extends Controller
                     'error_code' => 'INVALID_CODE'
                 ], 422);
             }
-
-            // Code als verwendet markieren
-            $loginCode->markAsUsed();
         }
 
         // Token erstellen (full session - user verified via email code)
@@ -299,10 +316,7 @@ class AuthController extends Controller
          * Find member by email and birth_date
          * @var Member|null $member
          */
-        $member = Member::whereRaw('LOWER(email) = ?', [$email])
-                       ->where('gym_id', $gym->id)
-                       ->whereDate('birth_date', $request->birth_date)
-                       ->first();
+        $member = $this->findMembersByEmail($request, $gym, $email, $request->birth_date)->first();
 
         if (!$member) {
             RateLimiter::hit($key, 300);
@@ -311,6 +325,8 @@ class AuthController extends Controller
                 'message' => 'Kein Vertrag mit dieser E-Mail und Geburtsdatum gefunden.'
             ], 404);
         }
+
+        $gym = $member->gym;
 
         // Block when the device is already bound to a different member account
         // (skipped for static-code accounts used by App Store reviewers)
@@ -397,14 +413,19 @@ class AuthController extends Controller
             ], 404);
         }
 
-        // Verify member belongs to this gym
-        if ($member->gym_id !== $gym->id) {
+        // Verify member belongs to this gym (cross-location capable app: any gym of the same owner)
+        $belongsToGym = $member->gym_id === $gym->id
+            || ($this->supportsCrossLocationLogin($request) && $member->gym?->owner_id === $gym->owner_id);
+
+        if (!$belongsToGym) {
             return response()->json([
                 'success' => false,
                 'message' => 'Ungültige Gym-Zuordnung',
                 'error_code' => 'INVALID_GYM'
             ], 403);
         }
+
+        $gym = $member->gym;
 
         $hasStaticCode = $member->accessConfig && $member->accessConfig->hasStaticLoginCode();
 
@@ -419,7 +440,7 @@ class AuthController extends Controller
         // Check if member has a static login code configured
         if ($hasStaticCode) {
             // Verify against static code
-            if ($request->code !== $member->accessConfig->static_login_code) {
+            if (! app(LoginCodeVerifier::class)->checkStaticCode($member, $request->code)) {
                 RateLimiter::hit($key, 60);
 
                 return response()->json([
@@ -433,9 +454,7 @@ class AuthController extends Controller
             // (it can be reused for App Store review)
         } else {
             // Normal flow: check database login code
-            $loginCode = LoginCode::findValidCode($request->code, $member->id);
-
-            if (!$loginCode) {
+            if (! app(LoginCodeVerifier::class)->checkIssuedCode($member, $request->code)) {
                 RateLimiter::hit($key, 60);
 
                 return response()->json([
@@ -444,9 +463,6 @@ class AuthController extends Controller
                     'error_code' => 'INVALID_CODE'
                 ], 422);
             }
-
-            // Mark code as used
-            $loginCode->markAsUsed();
         }
 
         // Delete current anonymous token
@@ -501,6 +517,40 @@ class AuthController extends Controller
     }
 
     /**
+     * Find members by email (and optionally birth date).
+     *
+     * The PWA and older branded apps stay scoped to the requested gym.
+     * Branded apps from CROSS_LOCATION_MIN_APP_VERSION on search all
+     * PWA-enabled gyms of the same owner, so members of every location can
+     * log in. Order: members with an active membership first, then active
+     * member status, then the requested gym, then the most recent record.
+     *
+     * @return Collection<int, Member>
+     */
+    private function findMembersByEmail(Request $request, Gym $gym, string $email, ?string $birthDate = null): Collection
+    {
+        $query = Member::whereRaw('LOWER(email) = ?', [$email]);
+
+        if ($birthDate !== null) {
+            $query->whereDate('birth_date', $birthDate);
+        }
+
+        if (!$this->supportsCrossLocationLogin($request)) {
+            return $query->where('gym_id', $gym->id)->limit(1)->get();
+        }
+
+        $gymIds = Gym::where('owner_id', $gym->owner_id)->pwaEnabled()->pluck('id');
+
+        return $query->whereIn('gym_id', $gymIds)
+            ->withExists(['memberships as has_active_membership' => fn ($q) => $q->where('status', 'active')])
+            ->orderByDesc('has_active_membership')
+            ->orderByRaw("CASE WHEN members.status = 'active' THEN 0 ELSE 1 END")
+            ->orderByRaw('CASE WHEN members.gym_id = ? THEN 0 ELSE 1 END', [$gym->id])
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /**
      * Check if the request comes from the PWA.
      * The PWA sends X-Client-Type: pwa. Requests without this header
      * (e.g. from the branded native app) are not considered PWA requests.
@@ -516,6 +566,21 @@ class AuthController extends Controller
     private function isBrandedAppRequest(Request $request): bool
     {
         return $request->header('X-Client-Type') === 'branded-app';
+    }
+
+    /**
+     * Check if the branded app can handle a member of another location of the
+     * same owner, i.e. it stores the gym slug from the login response.
+     * The app sends its version in X-App-Version.
+     */
+    private function supportsCrossLocationLogin(Request $request): bool
+    {
+        $version = $request->header('X-App-Version');
+
+        return $this->isBrandedAppRequest($request)
+            && is_string($version)
+            && preg_match('/^\d+(\.\d+)*$/', $version) === 1
+            && version_compare($version, self::CROSS_LOCATION_MIN_APP_VERSION, '>=');
     }
 
     /**
@@ -543,6 +608,7 @@ class AuthController extends Controller
 
         Log::warning('Login blocked: device token already bound to another member', [
             'attempted_member_id' => $member->id,
+            'device_token' => substr($deviceToken, 0, 8).'...',
             'ip' => $request->ip(),
         ]);
 
@@ -611,7 +677,6 @@ class AuthController extends Controller
             'address' => $member->address,
             'postal_code' => $member->postal_code,
             'city' => $member->city,
-            'status' => $member->status,
             'birth_date' => $member->birth_date?->format('Y-m-d'),
             'status' => $member->status,
             'avatar_url' => null,

@@ -3,21 +3,23 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Finances\FinanceIndexRequest;
 use App\Models\Gym;
 use App\Models\Member;
 use App\Models\Payment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class FinancesController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(FinanceIndexRequest $request): Response
     {
         $gymId = Auth::user()->current_gym_id;
 
-        $query = Payment::with(['membership.member', 'invoice', 'chargebacks', 'refunds'])
+        $query = Payment::with(['member', 'invoice', 'chargebacks', 'refunds'])
             ->where('gym_id', $gymId);
 
         // Apply filters
@@ -26,7 +28,7 @@ class FinancesController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereRaw('LOWER(description) like ?', ["%{$search}%"])
                     ->orWhereRaw('LOWER(transaction_id) like ?', ["%{$search}%"])
-                    ->orWhereHas('membership.member', function ($memberQuery) use ($search) {
+                    ->orWhereHas('member', function ($memberQuery) use ($search) {
                         $memberQuery->whereRaw('LOWER(first_name) like ?', ["%{$search}%"])
                             ->orWhereRaw('LOWER(last_name) like ?', ["%{$search}%"])
                             ->orWhereRaw('LOWER(email) like ?', ["%{$search}%"]);
@@ -36,6 +38,10 @@ class FinancesController extends Controller
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
+        }
+
+        if ($request->boolean('due')) {
+            $query->due();
         }
 
         if ($request->filled('payment_method')) {
@@ -83,7 +89,13 @@ class FinancesController extends Controller
             $query->orderBy($sortBy, $sortOrder);
         }
 
-        $payments = $query->paginate(20)->withQueryString();
+        $perPage = $request->perPage();
+
+        if ($request->filled('per_page')) {
+            Cookie::queue(FinanceIndexRequest::PER_PAGE_COOKIE, (string) $perPage, FinanceIndexRequest::PER_PAGE_COOKIE_MINUTES);
+        }
+
+        $payments = $query->paginate($perPage)->withQueryString();
 
         // Get filter options
         $statusOptions = [
@@ -112,8 +124,10 @@ class FinancesController extends Controller
                 $request->only(['search', 'status', 'payment_method', 'date_from', 'date_to', 'amount_from', 'amount_to']),
                 // Report the applied sorting, not the raw input, so the table
                 // reflects the default on the first load as well.
-                ['sort_by' => $sortBy, 'sort_order' => $sortOrder],
+                ['sort_by' => $sortBy, 'sort_order' => $sortOrder, 'due' => $request->boolean('due')],
             ),
+            'perPage' => $perPage,
+            'perPageOptions' => FinanceIndexRequest::PER_PAGE_OPTIONS,
             'statusOptions' => $statusOptions,
             'paymentMethodOptions' => $paymentMethodOptions,
             'statistics' => [
@@ -135,7 +149,8 @@ class FinancesController extends Controller
         $paymentIds = $request->input('payment_ids', []);
         $exportType = $request->input('export_type', 'csv');
 
-        $payments = Payment::with(['membership.member', 'invoice'])
+        // A membership may be soft-deleted while its payments are still due.
+        $payments = Payment::with(['member', 'membership' => fn ($query) => $query->withTrashed(), 'invoice'])
             ->where('gym_id', $gymId)
             ->whereIn('id', $paymentIds)
             ->get();
@@ -207,8 +222,12 @@ class FinancesController extends Controller
         $cdtrSchmeIdPrvtIdOthr->addChild('SchmeNm')->addChild('Prtry', 'SEPA');
 
         foreach ($sepaPayments as $payment) {
-            /** @var Member $member */
-            $member = $payment->membership->member;
+            /** @var Member|null $member */
+            $member = $payment->member;
+
+            if (! $member) {
+                continue;
+            }
 
             // Hole die aktive SEPA-Zahlungsmethode des Mitglieds
             $sepaPaymentMethod = $member->paymentMethods()
@@ -231,7 +250,7 @@ class FinancesController extends Controller
             $drctDbtTx = $drctDbtTxInf->addChild('DrctDbtTx');
             $mndtRltdInf = $drctDbtTx->addChild('MndtRltdInf');
             $mndtRltdInf->addChild('MndtId', $sepaPaymentMethod->sepa_mandate_reference ?? 'MANDATE-'.$member->id);
-            $mndtRltdInf->addChild('DtOfSgntr', $sepaPaymentMethod->sepa_mandate_signed_at ? $sepaPaymentMethod->sepa_mandate_signed_at->format('Y-m-d') : $payment->membership->start_date->format('Y-m-d'));
+            $mndtRltdInf->addChild('DtOfSgntr', ($sepaPaymentMethod->sepa_mandate_signed_at ?? $payment->membership?->start_date ?? $payment->created_at)->format('Y-m-d'));
 
             $dbtrAgt = $drctDbtTxInf->addChild('DbtrAgt');
             $dbtrAgtFfinInstnId = $dbtrAgt->addChild('FinInstnId')->addChild('Othr');
@@ -279,7 +298,7 @@ class FinancesController extends Controller
             $csvData[] = [
                 $payment->id,
                 $payment->created_at->format('d.m.Y H:i'),
-                $payment->membership->member->first_name.' '.$payment->membership->member->last_name,
+                trim(($payment->member?->first_name ?? '').' '.($payment->member?->last_name ?? '')),
                 $payment->description,
                 $payment->formatted_amount,
                 $payment->currency,

@@ -79,6 +79,12 @@ class Gym extends Model
         '🌲', '🍀', '🏙️', '🏢', '📍', '🧭', '🛡️', '🎽',
     ];
 
+    /**
+     * Hours an active subscription stays valid after subscription_ends_at,
+     * bridging the gap until the renewal webhook arrives.
+     */
+    public const SUBSCRIPTION_GRACE_HOURS = 2;
+
     use HasFactory, SoftDeletes;
 
     protected $fillable = [
@@ -141,6 +147,8 @@ class Gym extends Model
         'social_media',
         'member_app_description',
         'contract_settings',
+        'guest_enabled',
+        'guest_settings',
         'inkasso_settings',
     ];
 
@@ -160,6 +168,8 @@ class Gym extends Model
         'opening_hours' => 'array',
         'social_media' => 'array',
         'contract_settings' => 'array',
+        'guest_enabled' => 'boolean',
+        'guest_settings' => 'array',
         'inkasso_settings' => 'array',
     ];
 
@@ -222,6 +232,7 @@ class Gym extends Model
         return $this->belongsToMany(User::class, 'gym_users')->wherePivot('role', 'staff');
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function trainers()
     {
         return $this->belongsToMany(User::class, 'gym_users')->wherePivot('role', 'trainer');
@@ -270,6 +281,11 @@ class Gym extends Model
     public function scanners()
     {
         return $this->hasMany(GymScanner::class);
+    }
+
+    public function guestProducts()
+    {
+        return $this->hasMany(GuestProduct::class);
     }
 
     public function accessLogs()
@@ -642,6 +658,7 @@ class Gym extends Model
     /**
      * Get opening hours in a formatted way for display
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.9')]
     public function getFormattedOpeningHours(): array
     {
         if (! $this->opening_hours) {
@@ -677,6 +694,7 @@ class Gym extends Model
     /**
      * Update PWA theme colors
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.9')]
     public function updateThemeColors(array $colors): bool
     {
         $validColors = ['primary_color', 'secondary_color', 'accent_color', 'background_color', 'text_color'];
@@ -939,6 +957,7 @@ class Gym extends Model
     /**
      * Offset in days applied to the first payment of a membership.
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.102')]
     public function getInitialPaymentExecutionOffset(?string $methodKey): int
     {
         return $this->getPaymentExecutionOffsets($methodKey)['initial'];
@@ -947,6 +966,7 @@ class Gym extends Model
     /**
      * Offset in days applied to every recurring payment.
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.102')]
     public function getRecurringPaymentExecutionOffset(?string $methodKey): int
     {
         return $this->getPaymentExecutionOffsets($methodKey)['recurring'];
@@ -1038,6 +1058,7 @@ class Gym extends Model
         return true;
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function hasPaymentMethodForType(string $type): bool
     {
         $enabledMethods = $this->getEnabledPaymentMethods();
@@ -1082,6 +1103,7 @@ class Gym extends Model
         return $this->trial_ends_at && now()->lt($this->trial_ends_at);
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function trialDaysLeft(): int
     {
         if (! $this->isInTrial()) {
@@ -1095,7 +1117,7 @@ class Gym extends Model
     {
         return $this->subscription_status === 'active' &&
                $this->subscription_ends_at &&
-               $this->subscription_ends_at->gt(now()->subHours(2));
+               $this->subscription_ends_at->gt(now()->subHours(self::SUBSCRIPTION_GRACE_HOURS));
     }
 
     public function canAccessPremiumFeatures(): bool
@@ -1103,6 +1125,51 @@ class Gym extends Model
         return $this->isInTrial() || $this->hasActiveSubscription();
     }
 
+    /**
+     * Limit the query to gyms that are still in their trial or have an active
+     * subscription. This is the query counterpart of canAccessPremiumFeatures()
+     * and decides which gyms the scheduled processes handle.
+     */
+    public function scopeWithActiveAccess($query)
+    {
+        $now = now();
+
+        return $query->where(function ($q) use ($now) {
+            $q->where('trial_ends_at', '>', $now)
+                ->orWhere(fn ($subscription) => $subscription->withActiveSubscription());
+        });
+    }
+
+    /**
+     * Limit the query to gyms with an active paid subscription. This is the
+     * query counterpart of hasActiveSubscription().
+     */
+    public function scopeWithActiveSubscription($query)
+    {
+        return $query->where('subscription_status', 'active')
+            ->where('subscription_ends_at', '>', now()->subHours(self::SUBSCRIPTION_GRACE_HOURS));
+    }
+
+    /**
+     * Limit the query to gyms that are still in their trial and have no
+     * active paid subscription yet.
+     */
+    public function scopeInTrialWithoutSubscription($query)
+    {
+        return $query->where('trial_ends_at', '>', now())
+            ->whereNotIn('id', static::withActiveSubscription()->select('id'));
+    }
+
+    /**
+     * Limit the query to gyms whose trial has expired without an active
+     * subscription following it.
+     */
+    public function scopeWithoutActiveAccess($query)
+    {
+        return $query->whereNotIn('id', static::withActiveAccess()->select('id'));
+    }
+
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function getSubscriptionStatusLabel(): string
     {
         if ($this->hasActiveSubscription()) {
@@ -1116,6 +1183,7 @@ class Gym extends Model
         return 'Abgelaufen';
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.2')]
     public function extendTrial(int $days = 30): void
     {
         $this->update([
@@ -1123,16 +1191,19 @@ class Gym extends Model
         ]);
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getActiveMembersCount()
     {
         return $this->members()->where('status', 'active')->count();
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getInactiveMembersCount()
     {
         return $this->members()->where('status', '!=', 'active')->count();
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getSubscriptionIsActive()
     {
         return $this->hasActiveSubscription();
@@ -1170,6 +1241,7 @@ class Gym extends Model
                count($this->mollie_config['enabled_methods']) > 0;
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getMollieApiKey(): ?string
     {
         return $this->mollie_config['api_key'] ?? null;
@@ -1195,16 +1267,19 @@ class Gym extends Model
         return $this->mollie_config['test_mode'] ?? false;
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getSuccessfulPaymentsCount(): int
     {
         return $this->payments()->where('status', 'paid')->count();
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getTotalPaymentsAmount(): float
     {
         return $this->payments()->where('status', 'paid')->sum('amount');
     }
 
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getPendingPaymentsCount(): int
     {
         return $this->payments()->where('status', 'pending')->count();

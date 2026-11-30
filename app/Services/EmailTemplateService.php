@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\EmailTemplate;
 use App\Models\Gym;
 use App\Models\Member;
+use App\Models\Membership;
 
 class EmailTemplateService
 {
@@ -150,7 +151,13 @@ class EmailTemplateService
 
                     <p>wir bestätigen hiermit den Erhalt Ihrer Kündigung.</p>
 
-                    <p>Ihre Mitgliedschaft endet zum <strong>[Enddatum]</strong>.</p>
+                    <p><strong>Ihre Kündigung im Überblick:</strong><br>
+                    Eingegangen am: [Kuendigungseingang]<br>
+                    Vertrag: [Tarif-Name] (Vertragsnummer [Vertragsnummer])<br>
+                    Kündigungsgrund: [Kuendigungsgrund]<br>
+                    Beendigungszeitpunkt: [Kuendigungstermin]</p>
+
+                    <p>Ihre Mitgliedschaft endet zum <strong>[Kuendigungstermin]</strong>.</p>
 
                     <p>Bis zu diesem Datum können Sie selbstverständlich weiterhin alle Einrichtungen nutzen.</p>
 
@@ -475,6 +482,29 @@ class EmailTemplateService
     }
 
     /**
+     * Placeholders of a cancellation confirmation, taken from the cancelled
+     * membership itself: after an immediate cancellation it is no longer the
+     * member's active one. Covers what § 312k (4) BGB requires the confirmation
+     * to state. [Enddatum] is overridden as well, because templates written
+     * before these placeholders existed use it for the end of the membership.
+     */
+    public function buildCancellationPlaceholders(Membership $membership): array
+    {
+        $endDate = $membership->cancellation_date?->format('d.m.Y') ?? '';
+
+        return [
+            '[Kuendigungseingang]' => $membership->cancellation_received_at
+                ? $membership->cancellation_received_at->format('d.m.Y, H:i').' Uhr'
+                : '',
+            '[Kuendigungstermin]' => $endDate,
+            '[Kuendigungsgrund]' => $membership->cancellation_reason ?? '',
+            '[Vertragsnummer]' => (string) $membership->id,
+            '[Tarif-Name]' => $membership->membershipPlan?->name ?? '',
+            '[Enddatum]' => $endDate,
+        ];
+    }
+
+    /**
      * Build placeholder data array from gym, member and additional data.
      */
     public function buildPlaceholderData(Gym $gym, ?Member $member = null, array $additionalData = []): array
@@ -488,7 +518,7 @@ class EmailTemplateService
                 '[Nachname]' => $member->last_name ?? '',
                 '[Anrede]' => $this->getAnrede($member),
                 '[E-Mail]' => $member->email ?? '',
-                '[Mitgliedsnummer]' => $member->membership_number ?? '',
+                '[Mitgliedsnummer]' => $member->member_number ?? '',
             ]);
         } else {
             $data = array_merge($data, [
@@ -505,6 +535,7 @@ class EmailTemplateService
             '[Fitnessstudio-Name]' => $gym->name ?? '',
             '[Adresse]' => $this->formatAddress($gym),
             '[Telefon]' => $gym->phone ?? '',
+            '[Studio-E-Mail]' => $gym->email ?? '',
             '[Website]' => $gym->website ?? '',
         ]);
 

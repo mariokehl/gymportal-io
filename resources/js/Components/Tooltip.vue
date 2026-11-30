@@ -49,7 +49,8 @@
 </template>
 
 <script setup>
-import { ref, computed, useSlots, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, useSlots, onMounted, onBeforeUnmount } from 'vue'
+import { hasTruncatedText } from '@/utils/truncation'
 
 // Props
 const props = defineProps({
@@ -76,6 +77,12 @@ const props = defineProps({
   teleport: {
     type: Boolean,
     default: false
+  },
+  // Show only while text inside the trigger is cut off with an ellipsis
+  // (an element with Tailwind's `truncate` class), e.g. in narrow table cells.
+  onlyWhenTruncated: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -88,17 +95,18 @@ const triggerRef = ref(null)
 const triggerRect = ref(null)
 
 // Methods
-const showTooltip = async () => {
-  isVisible.value = true
-
-  if (!props.teleport) {
+const showTooltip = () => {
+  if (props.onlyWhenTruncated && !hasTruncatedText(triggerRef.value)) {
     return
   }
 
-  // Measure the trigger so the teleported panel can be placed against the
-  // viewport. Read after paint, otherwise the rect is stale while scrolling.
-  await nextTick()
-  triggerRect.value = triggerRef.value?.getBoundingClientRect() ?? null
+  // Measure the trigger before showing, so the teleported panel is placed
+  // against the viewport on its very first frame instead of jumping there.
+  if (props.teleport) {
+    triggerRect.value = triggerRef.value?.getBoundingClientRect() ?? null
+  }
+
+  isVisible.value = true
 }
 
 const hideTooltip = () => {
@@ -124,8 +132,8 @@ onBeforeUnmount(() => {
 const tooltipClasses = computed(() => {
   // Base classes mit conditional theme
   const themeClasses = props.theme === 'dark'
-    ? 'text-white text-xs bg-gray-900'
-    : 'text-gray-900 text-xs bg-white border border-gray-200'
+    ? 'text-white text-xs bg-inverse'
+    : 'text-ink text-xs bg-surface border border-line'
 
   // Whitespace handling - nur nowrap bei einfachem Text (kein content slot).
   // Mit content slot darf der Text umbrechen, sonst sprengt er die maxWidth.
@@ -197,33 +205,16 @@ const arrowClasses = computed(() => {
 
 <style scoped>
 /* Transition animations */
+/* Fade only. A directional slide would need a transform, and the teleported
+   variant already spends its transform on centring the panel — animating both
+   the same way in every variant keeps the tooltips consistent. */
 .tooltip-enter-active,
 .tooltip-leave-active {
-  transition: opacity 0.2s, transform 0.2s;
+  transition: opacity 0.15s;
 }
 
 .tooltip-enter-from,
 .tooltip-leave-to {
   opacity: 0;
-}
-
-.tooltip-enter-from.tooltip-top,
-.tooltip-leave-to.tooltip-top {
-  transform: translateY(4px);
-}
-
-.tooltip-enter-from.tooltip-bottom,
-.tooltip-leave-to.tooltip-bottom {
-  transform: translateY(-4px);
-}
-
-.tooltip-enter-from.tooltip-left,
-.tooltip-leave-to.tooltip-left {
-  transform: translateX(4px);
-}
-
-.tooltip-enter-from.tooltip-right,
-.tooltip-leave-to.tooltip-right {
-  transform: translateX(-4px);
 }
 </style>

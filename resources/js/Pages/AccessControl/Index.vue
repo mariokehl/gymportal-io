@@ -75,8 +75,9 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { usePage } from '@inertiajs/vue3'
-import { ScanLine, Radio, BarChart3, Settings } from 'lucide-vue-next'
+import { ScanLine, Radio, BarChart3, Settings } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
+import AppShell from '@/Layouts/AppShell.vue'
 import TabRail from '@/Components/TabRail.vue'
 import ScannerManagement from '@/Components/AccessControl/ScannerManagement.vue'
 import AccessLogLive from '@/Components/AccessControl/AccessLogLive.vue'
@@ -86,6 +87,9 @@ import GoogleSheetSettings from '@/Components/AccessControl/GoogleSheetSettings.
 import CrossLocationSettings from '@/Components/AccessControl/CrossLocationSettings.vue'
 import CheckinStationSettings from '@/Components/AccessControl/CheckinStationSettings.vue'
 import { useToast } from '@/composables/useToast'
+import { useTabQuery } from '@/composables/useTabQuery'
+
+defineOptions({ layout: AppShell })
 
 const { success, error: toastError } = useToast()
 
@@ -190,7 +194,7 @@ const tabs = computed(() => {
     return allTabs.filter(tab => !tab.requiresAdmin)
 })
 
-const activeTab = ref('live-log')
+const activeTab = useTabQuery(tabs, 'live-log')
 const scannersData = ref([...props.scanners])
 
 const handleSuccess = (message) => {

@@ -8,6 +8,7 @@ use App\Models\MembershipPlan;
 use App\Models\Payment;
 use App\Models\WidgetAnalytics;
 use App\Models\WidgetRegistration;
+use App\Rules\MaxAge;
 use App\Services\MembershipPlanDiscountService;
 use App\Services\WidgetService;
 use App\Util\MembershipPriceCalculator;
@@ -50,6 +51,7 @@ class WidgetController extends Controller
         // Query builder for the plans including their active add-ons (with pivot mode)
         $plansQuery = MembershipPlan::where('gym_id', $gymId)
             ->where('is_active', true)
+            ->sellable()
             ->with([
                 'addons' => fn ($query) => $query->where('is_active', true),
                 'discountPhases',
@@ -131,6 +133,7 @@ class WidgetController extends Controller
         if ($selectedPlan) {
             $plan = MembershipPlan::where('gym_id', $gymId)
                 ->where('id', $selectedPlan)
+                ->sellable()
                 ->first();
         }
 
@@ -205,6 +208,7 @@ class WidgetController extends Controller
         if ($selectedPlan) {
             $plan = MembershipPlan::where('gym_id', $gymId)
                 ->where('id', $selectedPlan)
+                ->sellable()
                 ->with([
                     'addons' => fn ($query) => $query->where('is_active', true),
                     'discountPhases',
@@ -308,8 +312,8 @@ class WidgetController extends Controller
         $requireBirthDate = $gym->widget_settings['features']['require_birth_date'] ?? false;
         $minAge = (int) ($gym->widget_settings['features']['min_age'] ?? 18);
         $birthDateRules = $requireBirthDate
-            ? ['required', 'date', 'before_or_equal:'.now()->subYears($minAge)->format('Y-m-d')]
-            : ['nullable', 'date'];
+            ? ['required', 'date', 'before_or_equal:'.now()->subYears($minAge)->format('Y-m-d'), new MaxAge]
+            : ['nullable', 'date', new MaxAge];
 
         // Erweiterte Validierung
         $validator = Validator::make($request->all(), [
@@ -351,6 +355,7 @@ class WidgetController extends Controller
             $plan = MembershipPlan::where('gym_id', $gymId)
                 ->where('id', $request->plan_id)
                 ->where('is_active', true)
+                ->sellable()
                 ->firstOrFail();
 
             // Doppelte E-Mail-Registrierung prüfen
@@ -723,6 +728,7 @@ class WidgetController extends Controller
      * Atomically update widget session data using a callback.
      * Useful for read-modify-write operations.
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.41')]
     private function updateWidgetSessionData(string $sessionId, string $key, callable $callback): bool
     {
         $cacheKey = "widget_session:{$sessionId}:{$key}";
@@ -900,6 +906,7 @@ class WidgetController extends Controller
     /**
      * Analytics-Statistiken abrufen
      */
+    #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getAnalyticsStats(Request $request, $gymId = null)
     {
         $gymId = $gymId ?: $this->getGymIdFromRequest($request);

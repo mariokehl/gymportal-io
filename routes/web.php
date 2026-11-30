@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\Web\AccessControlController;
@@ -16,7 +17,10 @@ use App\Http\Controllers\Web\MemberAccessController;
 use App\Http\Controllers\Web\MemberCollectionController;
 use App\Http\Controllers\Web\MemberController;
 use App\Http\Controllers\Web\MemberDocumentController;
+use App\Http\Controllers\Web\MemberExportController;
+use App\Http\Controllers\Web\MemberNfcTagController;
 use App\Http\Controllers\Web\MemberPaymentController;
+use App\Http\Controllers\Web\MemberQuickSearchController;
 use App\Http\Controllers\Web\MembershipController;
 use App\Http\Controllers\Web\MembershipPlanController;
 use App\Http\Controllers\Web\NotificationController;
@@ -24,11 +28,15 @@ use App\Http\Controllers\Web\PaymentController;
 use App\Http\Controllers\Web\PaymentMethodController;
 use App\Http\Controllers\Web\PaymentReturnController;
 use App\Http\Controllers\Web\ProfileController;
+use App\Http\Controllers\Web\SavedFilterController;
 use App\Http\Controllers\Web\SettingController;
 use App\Http\Controllers\Web\Settings\EmailTemplateController;
+use App\Http\Controllers\Web\Settings\GuestPortalController;
 use App\Http\Controllers\Web\Settings\InkassoController as InkassoSettingsController;
 use App\Http\Controllers\Web\Settings\PaymentMethodsController;
 use App\Models\MembershipPlan;
+use App\Rules\WidgetOrigin;
+use App\Services\WidgetOriginService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
@@ -90,17 +98,23 @@ Route::post('/billing/webhook/paddle', [BillingController::class, 'paddleWebhook
 Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/members/search', [MemberController::class, 'search'])->name('members.search');
+    Route::get('/members/quick-search', MemberQuickSearchController::class)->name('members.quick-search');
+    Route::post('/members/export', MemberExportController::class)->name('members.export');
+    Route::post('/saved-filters', [SavedFilterController::class, 'store'])->name('saved-filters.store');
+    Route::put('/saved-filters/{savedFilter}', [SavedFilterController::class, 'update'])->name('saved-filters.update');
+    Route::delete('/saved-filters/{savedFilter}', [SavedFilterController::class, 'destroy'])->middleware('can:delete,savedFilter')->name('saved-filters.destroy');
     Route::post('/members/check-email', [MemberController::class, 'checkEmail'])->name('members.check-email');
     Route::post('/members/check-member-number', [MemberController::class, 'checkMemberNumber'])->name('members.check-member-number');
-    Route::resource('members', MemberController::class);
+    Route::resource('members', MemberController::class)->except('edit');
     Route::put('/members/{member}/update-status', [MemberController::class, 'updateStatus'])->name('members.update-status');
     Route::post('/members/{member}/send-welcome', [MemberController::class, 'sendWelcome'])->name('members.send-welcome');
     Route::post('/members/{member}/toggle-age-verification', [MemberController::class, 'toggleAgeVerification'])->name('members.toggle-age-verification');
     Route::post('/members/{member}/toggle-guest-access', [MemberController::class, 'toggleGuestAccess'])->name('members.toggle-guest-access');
     Route::post('/members/{member}/toggle-checkin', [MemberController::class, 'toggleCheckin'])->name('members.toggle-checkin');
+    Route::get('/members/{member}/check-ins', [MemberController::class, 'checkIns'])->name('members.check-ins');
     Route::post('/members/{member}/memberships', [MemberController::class, 'storeMembership'])->name('members.memberships.store');
     Route::post('/members/{member}/memberships/free-period', [MembershipController::class, 'storeFreePeriod'])->name('members.memberships.store-free-period');
-    Route::prefix('members/{member}/memberships/{membership}')->group(function () {
+    Route::prefix('members/{member}/memberships/{membership}')->scopeBindings()->group(function () {
         Route::put('/activate', [MembershipController::class, 'activate'])->name('members.memberships.activate');
         Route::put('/pause', [MembershipController::class, 'pause'])->name('members.memberships.pause');
         Route::put('/resume', [MembershipController::class, 'resume'])->name('members.memberships.resume');
@@ -109,11 +123,12 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         Route::put('/abort', [MembershipController::class, 'abort'])->name('members.memberships.abort');
         Route::put('/withdraw', [MembershipController::class, 'withdraw'])->name('members.memberships.withdraw');
         Route::put('/force-status', [MembershipController::class, 'forceStatus'])->name('members.memberships.force-status');
+        Route::delete('/', [MembershipController::class, 'destroy'])->name('members.memberships.destroy');
         Route::post('/addons', [MembershipController::class, 'storeMembershipAddon'])->name('members.memberships.addons.store');
         Route::put('/addons/{addon}/toggle-completion', [MembershipController::class, 'toggleAddonCompletion'])->name('members.memberships.addons.toggle-completion');
         Route::put('/addons/{addon}/toggle-cancellation', [MembershipController::class, 'toggleAddonCancellation'])->name('members.memberships.addons.toggle-cancellation');
     });
-    Route::prefix('members/{member}/payment-methods')->name('members.payment-methods.')->group(function () {
+    Route::prefix('members/{member}/payment-methods')->name('members.payment-methods.')->scopeBindings()->group(function () {
         Route::post('/', [PaymentMethodController::class, 'store'])->name('store');
         Route::put('/{paymentMethod}', [PaymentMethodController::class, 'update'])->name('update');
         Route::put('/{paymentMethod}/set-default', [PaymentMethodController::class, 'setAsDefault'])->name('set-default');
@@ -122,28 +137,35 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         Route::put('/{paymentMethod}/mark-signed', [PaymentMethodController::class, 'markSepaMandateAsSigned'])->name('mark-signed');
         Route::put('/{paymentMethod}/activate-mandate', [PaymentMethodController::class, 'activateSepaMandate'])->name('activate-mandate');
         Route::put('/{paymentMethod}/sync-mollie-mandate', [PaymentMethodController::class, 'syncMollieMandate'])->name('sync-mollie-mandate');
+        Route::get('/{paymentMethod}/mollie-iban', [PaymentMethodController::class, 'mollieIban'])->name('mollie-iban');
+        Route::get('/{paymentMethod}/mollie-iban/reveal', [PaymentMethodController::class, 'revealMollieIban'])->name('mollie-iban.reveal')->middleware('throttle:20,1');
         Route::delete('/{paymentMethod}', [PaymentMethodController::class, 'destroy'])->name('destroy');
     });
-    Route::prefix('members/{member}/payments')->name('members.payments.')->group(function () {
+    Route::prefix('members/{member}/payments')->name('members.payments.')->scopeBindings()->group(function () {
         Route::post('/', [MemberPaymentController::class, 'store'])->name('store');
         Route::post('/{payment}/execute', [MemberPaymentController::class, 'execute'])->name('execute');
         Route::post('/execute-batch', [MemberPaymentController::class, 'executeBatch'])->name('execute-batch');
         Route::get('/{payment}/invoice', [MemberPaymentController::class, 'invoice'])->name('invoice');
     });
-    Route::prefix('members/{member}/documents')->name('members.documents.')->group(function () {
+    Route::prefix('members/{member}/documents')->name('members.documents.')->scopeBindings()->group(function () {
         Route::get('/', [MemberDocumentController::class, 'index'])->name('index');
         Route::get('/{membership}/download', [MemberDocumentController::class, 'download'])->name('download');
         Route::post('/{membership}/generate', [MemberDocumentController::class, 'generateContract'])->name('generate');
     });
-    Route::prefix('members/{member}/access')->name('members.access.')->group(function () {
+    Route::prefix('members/{member}/access')->name('members.access.')->scopeBindings()->group(function () {
         Route::put('/', [MemberAccessController::class, 'update'])->name('update');
         Route::post('/invalidate-qr', [MemberAccessController::class, 'invalidateQr'])->name('invalidate-qr');
         Route::post('/send-app-link', [MemberAccessController::class, 'sendAppLink'])->name('send-app-link');
         Route::post('/static-login-code', [MemberAccessController::class, 'setStaticLoginCode'])->name('static-login-code.store');
         Route::delete('/static-login-code', [MemberAccessController::class, 'removeStaticLoginCode'])->name('static-login-code.destroy');
+        Route::delete('/guest-pass', [MemberAccessController::class, 'revokeGuestPass'])->name('guest-pass.destroy');
+        Route::put('/aggregator', [MemberAccessController::class, 'updateAggregator'])->name('aggregator.update');
+        Route::delete('/aggregator', [MemberAccessController::class, 'removeAggregator'])->name('aggregator.destroy');
         Route::get('/logs', [MemberAccessController::class, 'logs'])->name('logs');
         Route::post('/consume-credit', [MemberAccessController::class, 'consumeCredit'])->name('consume-credit');
         Route::delete('/devices/{device}', [MemberAccessController::class, 'removeDevice'])->name('remove-device');
+        Route::post('/nfc-tags', [MemberNfcTagController::class, 'store'])->name('nfc-tags.store');
+        Route::delete('/nfc-tags/{nfcTag}', [MemberNfcTagController::class, 'destroy'])->name('nfc-tags.destroy');
     });
     // Registered before the contracts group so "addons" is not captured by the
     // contracts "/{membershipPlan}" wildcard route.
@@ -274,6 +296,11 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         Route::delete('/legal-urls/{legalUrl}', [SettingController::class, 'destroyLegalUrl'])->name('legal-urls.destroy');
         // PWA Settings
         Route::put('/pwa/{gym}', [SettingController::class, 'updatePwaSettings'])->name('pwa.update');
+        // Guest portal (day passes, visit cards, solarium minutes)
+        Route::get('/guest-portal', [GuestPortalController::class, 'index'])->name('guest-portal.index');
+        Route::put('/guest-portal', [GuestPortalController::class, 'update'])->name('guest-portal.update');
+        Route::post('/guest-portal/products', [GuestPortalController::class, 'storeProduct'])->name('guest-portal.products.store');
+        Route::put('/guest-portal/products/{guestProduct}', [GuestPortalController::class, 'updateProduct'])->name('guest-portal.products.update');
         // Contract Settings
         Route::put('/contract-settings', [SettingController::class, 'updateContractSettings'])->name('contract-settings.update');
         Route::post('/contract-template/preview', [SettingController::class, 'previewContractTemplate'])->name('contract-template.preview');
@@ -334,6 +361,7 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
     Route::prefix('profile')->name('profile.')->group(function () {
         Route::get('/', [ProfileController::class, 'index'])->name('index');
         Route::put('/password', [ProfileController::class, 'updatePassword'])->name('password.update');
+        Route::put('/appearance', [ProfileController::class, 'updateAppearance'])->name('appearance.update');
         Route::delete('/', [ProfileController::class, 'destroy'])->name('destroy');
     });
 });
@@ -344,6 +372,11 @@ Route::middleware(['auth:web', 'basic.auth'])->prefix('admin')->group(function (
     Route::post('/impersonate/{user}', [ImpersonationController::class, 'impersonate'])->name('impersonate.start');
     Route::delete('/impersonate/stop', [ImpersonationController::class, 'stopImpersonating'])->name('impersonate.stop');
     Route::get('/impersonate/status', [ImpersonationController::class, 'status'])->name('impersonate.status');
+
+    // User management (block / delete)
+    Route::post('/users/{user}/block', [AdminUserController::class, 'block'])->name('admin.users.block');
+    Route::delete('/users/{user}/block', [AdminUserController::class, 'unblock'])->name('admin.users.unblock');
+    Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('admin.users.destroy');
 });
 
 // Zusätzliche Widget-Admin-Routes für AJAX-Calls
@@ -379,12 +412,26 @@ Route::prefix('admin/widget')->name('admin.widget.')->middleware('auth')->group(
             'widget_settings.texts' => 'required|array',
             'widget_settings.texts.title' => 'required|string|max:255',
             'widget_settings.features.min_age' => 'sometimes|integer|min:0|max:120',
+            'widget_settings.security' => 'sometimes|array',
+            'widget_settings.security.allowed_origins' => 'sometimes|required|array|min:1|max:'.WidgetOriginService::MAX_ORIGINS,
+            'widget_settings.security.allowed_origins.*' => ['required', 'string', 'max:255', new WidgetOrigin],
+        ], [
+            'widget_settings.security.allowed_origins.required' => 'Bitte hinterlegen Sie mindestens eine Domain oder lassen Sie alle Domains zu.',
+            'widget_settings.security.allowed_origins.min' => 'Bitte hinterlegen Sie mindestens eine Domain oder lassen Sie alle Domains zu.',
+            'widget_settings.security.allowed_origins.max' => 'Sie können höchstens '.WidgetOriginService::MAX_ORIGINS.' Domains hinterlegen.',
         ]);
+
+        $widgetSettings = $request->widget_settings;
+
+        if (isset($widgetSettings['security']['allowed_origins'])) {
+            $widgetSettings['security']['allowed_origins'] = app(WidgetOriginService::class)
+                ->normalizeList($widgetSettings['security']['allowed_origins']);
+        }
 
         try {
             $currentGym->update([
                 'widget_enabled' => $request->widget_enabled,
-                'widget_settings' => $request->widget_settings,
+                'widget_settings' => $widgetSettings,
             ]);
 
             return response()->json([

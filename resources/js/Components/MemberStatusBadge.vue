@@ -10,7 +10,7 @@
       {{ statusText }}
     </span>
     <Tooltip v-if="outstandingBalance" position="top" :text="tooltipText">
-      <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-100 text-amber-600 cursor-default">
+      <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-warning-soft text-warning cursor-default">
         <AlertTriangle class="w-3 h-3" />
       </span>
     </Tooltip>
@@ -19,7 +19,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { AlertTriangle } from 'lucide-vue-next'
+import { AlertTriangle } from '@lucide/vue'
 import { getStatusText, getStatusBadgeClass, getStatusIcon } from '@/utils/memberStatus'
 import Tooltip from '@/Components/Tooltip.vue'
 

@@ -30,6 +30,14 @@ class Membership extends Model
         });
     }
 
+    /**
+     * Days a membership may stay pending — counted from both its creation and
+     * its contract start — before memberships:update-statuses cancels it.
+     */
+    public const PENDING_TIMEOUT_DAYS = 30;
+
+    public const PENDING_TIMEOUT_REASON = 'Automatisch storniert - Aktivierung nicht abgeschlossen';
+
     protected $fillable = [
         'member_id',
         'membership_plan_id',
@@ -40,6 +48,7 @@ class Membership extends Model
         'pause_end_date',
         'cancellation_date',
         'cancellation_reason',
+        'cancellation_received_at',
         'contract_file_path',
         'metadata',
         'notes',
@@ -57,6 +66,7 @@ class Membership extends Model
         'pause_start_date' => 'date:Y-m-d',
         'pause_end_date' => 'date:Y-m-d',
         'cancellation_date' => 'date:Y-m-d',
+        'cancellation_received_at' => 'datetime',
         'metadata' => 'array',
         // Widerrufs-Felder (§ 356a BGB)
         'withdrawn_at' => 'datetime',
@@ -69,6 +79,7 @@ class Membership extends Model
         'default_cancellation_date',
         'cancellation_deadline',
         'projected_end_date',
+        'next_possible_cancellation_date',
         'can_cancel',
         'is_free_trial',
         // Widerrufs-Attribute (§ 356a BGB)
@@ -115,7 +126,9 @@ class Membership extends Model
                 'completed_by',
                 'cancelled_at',
                 'cancellation_effective_at',
-                'cancelled_by'
+                'cancelled_by',
+                'cancelled_with_membership',
+                'original_cancellation_effective_at'
             )
             ->withTimestamps();
     }
@@ -331,6 +344,16 @@ class Membership extends Model
         return $this->payments()->where('status', 'pending')->orderBy('due_date')->first();
     }
 
+    /**
+     * Limit the query to memberships of gyms that are in their trial or have
+     * an active subscription. Soft-deleted members are included, so their
+     * memberships keep being processed like before.
+     */
+    public function scopeOfGymsWithActiveAccess($query)
+    {
+        return $query->whereHas('member', fn ($q) => $q->withTrashed()->ofGymsWithActiveAccess());
+    }
+
     public function scopeActive($query)
     {
         return $query->where('status', 'active');
@@ -503,8 +526,8 @@ class Membership extends Model
             return $this->end_date->format('Y-m-d');
         }
 
-        // Fallback to min_cancellation_date if no end_date exists
-        return $this->min_cancellation_date;
+        // Without an end_date the contract still ends with its initial term at the earliest
+        return $this->commitmentEndDate()?->format('Y-m-d') ?? $this->min_cancellation_date;
     }
 
     /**
@@ -557,16 +580,108 @@ class Membership extends Model
         }
 
         // Renewal is due: project the new end date the same way the cron would.
-        // Renewal is always indefinite or monthly, regardless of the initial term.
-        $autoRenewType = $this->membershipPlan->auto_renew_type ?? 'indefinite';
+        $renewalMonths = $this->renewalMonths();
 
         // Indefinite rollover clears the end date entirely.
-        if ($autoRenewType === 'indefinite') {
+        if ($renewalMonths === null) {
             return null;
         }
 
-        // Monthly rollover: extend by one month.
-        return $this->end_date->copy()->addDay()->addMonths(1)->subDay()->format('Y-m-d');
+        return $this->end_date->copy()->addDay()->addMonths($renewalMonths)->subDay()->format('Y-m-d');
+    }
+
+    /**
+     * Number of months the term extends by on auto-renewal, or null when the
+     * contract converts to an open-ended membership instead.
+     *
+     * Gesetz für faire Verbraucherverträge (ab 01.03.2022): renewal is indefinite
+     * or monthly. Only legacy contracts concluded before the cutoff may keep a
+     * longer fixed renewal term; a newer contract on such a plan falls back to
+     * monthly so the member is never bound longer than the law allows.
+     */
+    public function renewalMonths(): ?int
+    {
+        $plan = $this->membershipPlan;
+
+        return match ($plan->auto_renew_type ?? MembershipPlan::RENEW_INDEFINITE) {
+            MembershipPlan::RENEW_MONTHLY => 1,
+            MembershipPlan::RENEW_FIXED => $this->isLegacyContract() ? max(1, (int) $plan->renewal_months) : 1,
+            default => null,
+        };
+    }
+
+    /**
+     * Whether the contract was concluded before the Gesetz für faire
+     * Verbraucherverträge took effect. The start date serves as the reference.
+     */
+    public function isLegacyContract(): bool
+    {
+        return $this->start_date?->lt(MembershipPlan::FAIR_CONSUMER_CONTRACTS_CUTOFF) ?? false;
+    }
+
+    public function getNextPossibleCancellationDateAttribute(): ?string
+    {
+        return $this->nextPossibleCancellationDate();
+    }
+
+    /**
+     * Earliest date a cancellation issued today can take effect.
+     *
+     * A cancellation is never rejected — it simply lands on the next reachable
+     * date. Two cases exist:
+     *
+     * 1. A term end is still ahead (projected_end_date). That includes a renewal
+     *    that is already due but not yet written by the cron, so the date is the
+     *    end of the term the member is actually bound to.
+     * 2. No term end applies: either the contract is already open-ended, or it
+     *    rolls over indefinitely and the cron is about to clear end_date. Then
+     *    only the plan's cancellation period counts, measured from today.
+     */
+    public function nextPossibleCancellationDate(): ?string
+    {
+        $projectedEndDate = $this->projected_end_date;
+
+        if ($projectedEndDate !== null) {
+            return $projectedEndDate;
+        }
+
+        if (! $this->membershipPlan) {
+            return $this->default_cancellation_date;
+        }
+
+        $period = $this->membershipPlan->cancellation_period ?? 1;
+        $unit = $this->membershipPlan->cancellation_period_unit ?? 'months';
+
+        $noticeEnd = $unit === 'months'
+            ? now()->addMonths($period)
+            : now()->addDays($period);
+
+        // Inside the initial term the contract cannot end before that term does.
+        $commitmentEnd = $this->commitmentEndDate();
+        if ($commitmentEnd !== null && $noticeEnd->lt($commitmentEnd)) {
+            return $commitmentEnd->format('Y-m-d');
+        }
+
+        return $noticeEnd->format('Y-m-d');
+    }
+
+    /**
+     * Last day of the initial term (start + commitment months - 1 day), the
+     * earliest date an ordinary cancellation can take effect. Null without a
+     * commitment period.
+     *
+     * Not to be confused with min_cancellation_date, the last day a
+     * cancellation can still be submitted for that date.
+     */
+    public function commitmentEndDate(): ?Carbon
+    {
+        $commitmentMonths = $this->membershipPlan?->commitment_months;
+
+        if (! $this->start_date || ! $commitmentMonths) {
+            return null;
+        }
+
+        return $this->start_date->copy()->startOfDay()->addMonths($commitmentMonths)->subDay();
     }
 
     public function getCanCancelAttribute(): bool
@@ -600,7 +715,7 @@ class Membership extends Model
         }
 
         // 3. We are after the minimum term → extension periods apply
-        $renewalMonths = $this->membershipPlan->renewal_months ?? 1;
+        $renewalMonths = $this->renewalMonths() ?? 1;
         $cancellationPeriod = $this->membershipPlan->cancellation_period ?? 0;
         $cancellationPeriodUnit = $this->membershipPlan->cancellation_period_unit ?? 'days';
 

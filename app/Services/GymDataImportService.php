@@ -230,9 +230,9 @@ class GymDataImportService
     }
 
     /**
-     * Delete all existing data for the gym (replace mode)
+     * Delete all existing data for the gym (replace mode, gym removal)
      */
-    private function deleteExistingData(int $gymId): void
+    public function deleteExistingData(int $gymId): void
     {
         // Delete in reverse dependency order
 
@@ -838,7 +838,7 @@ class GymDataImportService
     /**
      * Delete all member-related data for a gym
      */
-    private function deleteAllGymMemberData(int $gymId): array
+    public function deleteAllGymMemberData(int $gymId): array
     {
         $gym = Gym::findOrFail($gymId);
         $memberIds = Member::withTrashed()->where('gym_id', $gymId)->pluck('id');

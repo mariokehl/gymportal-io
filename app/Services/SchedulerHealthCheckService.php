@@ -26,9 +26,22 @@ class SchedulerHealthCheckService
                 $this->notifyAdministrators("Found {$stuckPayments} stuck payments");
             }
 
-            // Check for overdue payments
+            // Check for overdue payments. The execution_date overrides the
+            // due_date when set, so a payment is only overdue once that later
+            // date has passed. Payment links are excluded because they are
+            // settled by the member and never charged by the scheduler.
+            $overdueCutoff = now()->subDays(7);
             $overduePayments = Payment::where('status', 'pending')
-                ->where('due_date', '<', now()->subDays(7))
+                ->where(function ($q) {
+                    $q->whereNull('payment_method')
+                        ->orWhere('payment_method', '!=', 'mollie_paymentlink');
+                })
+                ->where(function ($q) use ($overdueCutoff) {
+                    $q->where(function ($subQ) use ($overdueCutoff) {
+                        $subQ->whereNull('execution_date')
+                            ->where('due_date', '<', $overdueCutoff);
+                    })->orWhere('execution_date', '<', $overdueCutoff);
+                })
                 ->count();
 
             // Threshold is 1% of all paid payments, but at least 10
@@ -39,9 +52,13 @@ class SchedulerHealthCheckService
                 $this->notifyAdministrators("High number of overdue payments: {$overduePayments}");
             }
 
-            // Check for memberships without payment methods
+            // Check for memberships without payment methods. Free trial
+            // memberships are exempt because no fee is ever charged for them.
             $membershipsWithoutPayment = Membership::where('status', 'active')
-                ->whereDoesntHave('member.paymentMethods', function($q) {
+                ->whereDoesntHave('membershipPlan', function ($q) {
+                    $q->where('is_free_trial_plan', true);
+                })
+                ->whereDoesntHave('member.paymentMethods', function ($q) {
                     $q->where('status', 'active');
                 })
                 ->count();
@@ -51,7 +68,7 @@ class SchedulerHealthCheckService
             }
 
         } catch (Exception $e) {
-            Log::error('Health check failed: ' . $e->getMessage());
+            Log::error('Health check failed: '.$e->getMessage());
         }
     }
 
@@ -67,10 +84,10 @@ class SchedulerHealthCheckService
             // Example: Send to admin email
             Mail::raw($message, function ($mail) use ($message) {
                 $mail->to(config('scheduler.notifications.admin_email'))
-                     ->subject('[gymportal.io] Scheduler Alert: ' . $message);
+                    ->subject('[gymportal.io] Scheduler Alert: '.$message);
             });
         } catch (Exception $e) {
-            Log::error('Failed to send admin notification: ' . $e->getMessage());
+            Log::error('Failed to send admin notification: '.$e->getMessage());
         }
     }
 }
