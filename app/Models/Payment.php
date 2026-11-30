@@ -16,6 +16,9 @@ class Payment extends Model
     /** Mollie statuses of a transaction that is still being processed. */
     public const MOLLIE_PROCESSING_STATUSES = ['open', 'pending'];
 
+    /** Payment methods the dunning process never acts on. */
+    public const NON_DUNNABLE_METHODS = ['cash'];
+
     protected $fillable = [
         'gym_id',
         'membership_id',
@@ -257,19 +260,32 @@ class Payment extends Model
     }
 
     /**
-     * Overdue claims the member still owes and that the dunning process and
-     * the collection handover act on.
+     * Overdue claims the member still owes and the dunning process covers.
      *
      * Besides open payments this covers payments Mollie reported as failed:
      * nothing replaces them, so the money is still outstanding. Expired
-     * payments are not dunned. A
-     * transaction Mollie is still processing (e.g. a SEPA direct debit before
-     * settlement) is left out, since it may well be paid in a few days.
+     * payments and cash payments are not dunned.
      */
-    public function scopeDunnable($query)
+    public function scopeOutstanding($query)
     {
         return $query->whereIn('status', self::DUNNABLE_STATUSES)
             ->where('due_date', '<', now())
+            ->where(function ($q) {
+                $q->whereNull('payment_method')
+                    ->orWhereNotIn('payment_method', self::NON_DUNNABLE_METHODS);
+            });
+    }
+
+    /**
+     * Outstanding claims that the dunning process and the collection handover
+     * act on right now.
+     *
+     * A transaction Mollie is still processing (e.g. a SEPA direct debit
+     * before settlement) is left out, since it may well be paid in a few days.
+     */
+    public function scopeDunnable($query)
+    {
+        return $query->outstanding()
             ->where(function ($q) {
                 $q->whereNull('mollie_payment_id')
                     ->orWhereNull('mollie_status')

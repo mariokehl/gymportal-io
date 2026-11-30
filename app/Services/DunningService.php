@@ -130,9 +130,7 @@ class DunningService
             ->whereHas('dunningNotices', fn ($query) => $query->whereIn('level', self::AUTOMATIC_LEVELS))
             // A payment Mollie is still processing is no dunnable claim, but it
             // may still fail; keep the level until it is actually settled.
-            ->whereDoesntHave('payments', fn ($query) => $query
-                ->whereIn('status', Payment::DUNNABLE_STATUSES)
-                ->where('due_date', '<', now()))
+            ->whereDoesntHave('payments', fn ($query) => $query->outstanding())
             ->whereDoesntHave('collectionCases', fn ($query) => $query->whereIn('status', CollectionCase::OPEN_STATUSES))
             ->get();
 
