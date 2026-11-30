@@ -53,7 +53,8 @@
             <div class="text-lg font-semibold text-ink">Kein aktiver Inkassofall</div>
             <div class="text-sm text-ink-muted mt-0.5">
               <template v-if="!settings.active">
-                Es ist kein Inkassopartner aktiv. Aktivieren Sie ihn in den Einstellungen.
+                Es ist kein Inkassopartner aktiv. Aktivieren Sie ihn in den
+                <Link :href="route('settings.index', { tab: 'inkasso' })" class="font-medium text-brand-ink underline underline-offset-2 hover:text-brand-ink-strong">Einstellungen</Link>.
               </template>
               <template v-else>
                 Das Mitglied kann bei offenen Forderungen an den Inkassopartner übergeben werden.
