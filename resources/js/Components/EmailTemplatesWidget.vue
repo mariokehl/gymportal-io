@@ -74,6 +74,9 @@
                             <option value="cancellation">Kündigung</option>
                             <!-- <option value="invoice">Rechnung</option> -->
                             <option value="payment_failed">Zahlung fehlgeschlagen</option>
+                            <option value="dunning_level_1">Zahlungserinnerung (Mahnstufe 1)</option>
+                            <option value="dunning_level_2">1. Mahnung (Mahnstufe 2)</option>
+                            <option value="dunning_level_3">2. Mahnung (Mahnstufe 3)</option>
                             <option value="login_code">Anmeldecode</option>
                             <option value="member_app_access">App-Zugangslink</option>
                             <!-- <option value="general">Allgemein</option> -->
@@ -371,6 +374,9 @@
                             <option value="cancellation">Kündigung</option>
                             <!-- <option value="invoice">Rechnung</option> -->
                             <option value="payment_failed">Zahlung fehlgeschlagen</option>
+                            <option value="dunning_level_1">Zahlungserinnerung (Mahnstufe 1)</option>
+                            <option value="dunning_level_2">1. Mahnung (Mahnstufe 2)</option>
+                            <option value="dunning_level_3">2. Mahnung (Mahnstufe 3)</option>
                             <option value="login_code">Anmeldecode</option>
                             <option value="member_app_access">App-Zugangslink</option>
                             <!-- <option value="general">Allgemein</option> -->
@@ -825,7 +831,10 @@ const getTypeLabel = (type) => {
         reminder: 'Erinnerung',
         cancellation: 'Kündigung',
         invoice: 'Rechnung',
-        payment_failed: 'Mahnung',
+        payment_failed: 'Zahlung fehlgeschlagen',
+        dunning_level_1: 'Zahlungserinnerung',
+        dunning_level_2: '1. Mahnung',
+        dunning_level_3: '2. Mahnung',
         login_code: 'Anmeldecode',
         member_app_access: 'App-Zugangslink',
         general: 'Allgemein'
@@ -841,6 +850,9 @@ const getTypeColor = (type) => {
         cancellation: 'bg-danger-soft text-danger-strong',
         invoice: 'bg-purple-100 text-purple-800',
         payment_failed: 'bg-danger-soft text-danger-strong',
+        dunning_level_1: 'bg-warning-soft text-warning-strong',
+        dunning_level_2: 'bg-warning-soft text-warning-strong',
+        dunning_level_3: 'bg-danger-soft text-danger-strong',
         login_code: 'bg-cyan-100 text-cyan-800',
         member_app_access: 'bg-brand-soft text-brand-ink-strong',
         general: 'bg-fill text-ink'
