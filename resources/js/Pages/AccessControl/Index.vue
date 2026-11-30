@@ -47,10 +47,17 @@
                     @success="handleSuccess"
                     @error="handleError"
                 />
+                <BeInSettings
+                    :be-in="beIn"
+                    @change="beInState = $event"
+                    @success="handleSuccess"
+                    @error="handleError"
+                />
                 <RollingQrSettings
                     :rolling-qr-enabled="rollingQrEnabled"
                     :rolling-qr-interval="rollingQrInterval"
                     :rolling-qr-tolerance-windows="rollingQrToleranceWindows"
+                    :be-in-active="beInState.configured"
                     @success="handleSuccess"
                     @error="handleError"
                 />
@@ -84,6 +91,7 @@ import AccessLogLive from '@/Components/AccessControl/AccessLogLive.vue'
 import AccessStatistics from '@/Components/AccessControl/AccessStatistics.vue'
 import RollingQrSettings from '@/Components/AccessControl/RollingQrSettings.vue'
 import GoogleSheetSettings from '@/Components/AccessControl/GoogleSheetSettings.vue'
+import BeInSettings from '@/Components/AccessControl/BeInSettings.vue'
 import CrossLocationSettings from '@/Components/AccessControl/CrossLocationSettings.vue'
 import CheckinStationSettings from '@/Components/AccessControl/CheckinStationSettings.vue'
 import { useToast } from '@/composables/useToast'
@@ -131,6 +139,19 @@ const props = defineProps({
     rollingQrToleranceWindows: {
         type: Number,
         default: 1
+    },
+    beIn: {
+        type: Object,
+        default: () => ({
+            enabled: false,
+            configured: false,
+            has_api_key: false,
+            location_id: null,
+            pod_id: null,
+            validity_minutes: null,
+            webhook_registered: false,
+            last_entry_at: null
+        })
     },
     googleSheet: {
         type: Object,
@@ -196,6 +217,8 @@ const tabs = computed(() => {
 
 const activeTab = useTabQuery(tabs, 'live-log')
 const scannersData = ref([...props.scanners])
+// Shared with RollingQrSettings, which notes that be-in overrides the own code.
+const beInState = ref({ ...props.beIn })
 
 const handleSuccess = (message) => {
     success(message)

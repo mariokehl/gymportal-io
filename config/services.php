@@ -53,4 +53,9 @@ return [
         'service_account_base64' => env('GOOGLE_WALLET_SERVICE_ACCOUNT_BASE64'),
     ],
 
+    'be_in' => [
+        'base_url' => env('BEIN_API_URL', 'https://api-v3.be-in.app/v1'),
+        'timeout' => (int) env('BEIN_API_TIMEOUT', 5),
+    ],
+
 ];

@@ -298,6 +298,19 @@ class Gym extends Model
         return $this->hasOne(GymGoogleSheetIntegration::class);
     }
 
+    public function beInIntegration()
+    {
+        return $this->hasOne(GymBeInIntegration::class);
+    }
+
+    /**
+     * Whether member check-in codes are issued by be-in instead of gymportal.io.
+     */
+    public function usesBeIn(): bool
+    {
+        return (bool) $this->beInIntegration?->isConfigured();
+    }
+
     /**
      * Locations whose members this gym accepts while its rule is 'selected'.
      *
@@ -746,6 +759,7 @@ class Gym extends Model
             'legal_urls' => $this->getLegalUrlsArray(),
             'rolling_qr_enabled' => $this->rolling_qr_enabled,
             'rolling_qr_interval' => $this->rolling_qr_interval ?? 3,
+            'checkin_provider' => $this->usesBeIn() ? 'be_in' : 'gymportal-io',
             'pwa_login_disabled' => $this->isPwaLoginDisabled(),
             'app_store_links' => $this->getAppStoreLinks(),
         ];

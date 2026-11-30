@@ -9,6 +9,13 @@
                     Rolling QR-Codes wechseln in kurzen Intervallen und bieten dadurch einen erhöhten Schutz gegen Screenshots und Weitergabe.
                 </p>
 
+                <div v-if="beInActive" class="bg-brand-subtle border border-brand-line rounded-lg p-4 mb-6">
+                    <p class="text-sm text-brand-ink-strong">
+                        be-in ist aktiv: Ihre Mitglieder sehen in der App den be-in-Code, der eigene QR-Code wird nicht mehr ausgegeben.
+                        Diese Einstellung wirkt erst wieder, wenn Sie die be-in-Anbindung deaktivieren.
+                    </p>
+                </div>
+
                 <!-- Warnung -->
                 <div class="bg-warning-subtle border border-warning-line rounded-lg p-4 mb-6">
                     <div class="flex items-start">
@@ -119,6 +126,10 @@ const props = defineProps({
     rollingQrToleranceWindows: {
         type: Number,
         default: 1
+    },
+    beInActive: {
+        type: Boolean,
+        default: false
     }
 })
 

@@ -11,6 +11,9 @@ use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Models\Gym;
 use App\Models\Member;
 use App\Models\Membership;
+use App\Services\BeIn\BeInAccessDeniedException;
+use App\Services\BeIn\BeInException;
+use App\Services\BeIn\BeInQrCodeService;
 use App\Services\MembershipService;
 use Carbon\Carbon;
 use Exception;
@@ -321,7 +324,7 @@ class MemberController extends Controller
      * 1. Statischer QR-Code: Zeitstempel-basiert (Standard)
      * 2. Rolling QR-Code: TOTP-basiert mit konfigurierbarem Intervall
      */
-    public function generateQrCode(): JsonResponse
+    public function generateQrCode(BeInQrCodeService $beIn): JsonResponse
     {
         /** @var Member $member */
         $member = request()->user();
@@ -340,6 +343,11 @@ class MemberController extends Controller
 
         /** @var Gym $gym */
         $gym = $member->gym;
+
+        // be-in replaces our own code: its pods cannot read gymportal.io codes.
+        if ($gym->usesBeIn()) {
+            return $this->beInQrCodeResponse($beIn, $member, $gym);
+        }
 
         if ($gym->rolling_qr_enabled) {
             // Rolling QR-Code: TOTP-basiert mit konfigurierbarem Intervall
@@ -379,7 +387,50 @@ class MemberController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
+                'provider' => 'gymportal-io',
+                'format' => 'string',
                 'qr_code' => json_encode($qrData),
+                'member' => $member->only(['first_name', 'last_name', 'member_number']),
+            ],
+        ]);
+    }
+
+    /**
+     * Hand out a be-in code (PNG) instead of the gymportal.io code.
+     */
+    private function beInQrCodeResponse(BeInQrCodeService $service, Member $member, Gym $gym): JsonResponse
+    {
+        try {
+            $code = $service->issueFor($member, $gym->beInIntegration);
+        } catch (BeInAccessDeniedException) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Dein Zugang ist derzeit nicht aktiv. Bitte wende dich an dein Studio.',
+            ], 403);
+        } catch (BeInException $e) {
+            Log::warning('be-in QR code could not be issued', [
+                'gym_id' => $gym->id,
+                'member_id' => $member->id,
+                'status' => $e->status,
+                'code' => $e->errorCode,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Dein Zugangscode kann gerade nicht geladen werden. Bitte versuche es gleich noch einmal.',
+            ], 503);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'provider' => 'be_in',
+                'format' => 'image',
+                'qr_code' => null,
+                'qr_image' => $code->dataUri(),
+                'expires_at' => $code->expiresAt->toIso8601String(),
+                'valid_until' => $code->expiresAt->toIso8601String(),
+                'refresh_in' => $service->refreshInSeconds($code, $gym->beInIntegration),
                 'member' => $member->only(['first_name', 'last_name', 'member_number']),
             ],
         ]);

@@ -3,12 +3,18 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\LoadBeInLocationsRequest;
+use App\Http\Requests\UpdateBeInSettingsRequest;
 use App\Http\Requests\UpdateGoogleSheetSettingsRequest;
 use App\Jobs\SyncCheckInsToGoogleSheet;
 use App\Models\Addon;
 use App\Models\Gym;
+use App\Models\GymBeInIntegration;
 use App\Models\GymScanner;
 use App\Models\ScannerAccessLog;
+use App\Services\BeIn\BeInClient;
+use App\Services\BeIn\BeInException;
+use App\Services\BeIn\BeInQrCodeService;
 use App\Services\CrossLocationAccessService;
 use App\Services\DeviceAccessService;
 use App\Services\GoogleSheetsService;
@@ -123,6 +129,7 @@ class AccessControlController extends Controller
             'rollingQrInterval' => (int) ($gym->rolling_qr_interval ?? 3),
             'rollingQrToleranceWindows' => (int) ($gym->rolling_qr_tolerance_windows ?? 1),
             'googleSheet' => $this->googleSheetPayload($gym),
+            'beIn' => $this->beInPayload($gym),
             'crossLocation' => $this->crossLocationPayload($gym),
             'crossLocationSummary' => $this->crossLocationService->todaysSummary($gym),
             'checkinStation' => $this->checkinStationPayload($gym),
@@ -303,6 +310,25 @@ class AccessControlController extends Controller
             'sheet_url' => $integration?->sheet_url,
             'service_account_email' => $integration?->service_account_email,
             'last_synced_at' => $integration?->last_synced_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Build the secret-free be-in integration payload for the UI.
+     */
+    private function beInPayload($gym): array
+    {
+        $integration = $gym->beInIntegration;
+
+        return [
+            'enabled' => (bool) $integration?->enabled,
+            'configured' => (bool) $integration?->isConfigured(),
+            'has_api_key' => ! empty($integration?->api_key),
+            'location_id' => $integration?->location_id,
+            'pod_id' => $integration?->pod_id,
+            'validity_minutes' => $integration?->validity_minutes,
+            'webhook_registered' => (bool) $integration?->hasWebhook(),
+            'last_entry_at' => $integration?->last_entry_at?->toIso8601String(),
         ];
     }
 
@@ -857,6 +883,147 @@ class AccessControlController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Testlauf wurde gestartet. Die Check-Ins des Vortages werden in Kürze angehängt.',
+        ]);
+    }
+
+    /**
+     * Create or update the be-in integration of the current gym.
+     */
+    public function updateBeInSettings(
+        UpdateBeInSettingsRequest $request,
+        BeInClient $client,
+        BeInQrCodeService $beIn
+    ): JsonResponse {
+        $gym = Auth::user()->currentGym;
+        $this->authorize('manage', $gym);
+
+        $validated = $request->validated();
+        $integration = $gym->beInIntegration;
+        $apiKey = filled($validated['api_key'] ?? null) ? trim($validated['api_key']) : $integration?->api_key;
+
+        if ($validated['enabled'] && empty($apiKey)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bitte hinterlegen Sie zuerst Ihren be-in-API-Schlüssel.',
+            ], 422);
+        }
+
+        // Confirm key and location up front, so members never get a broken code.
+        if ($validated['enabled']) {
+            try {
+                $locationIds = array_column($client->listLocations($apiKey), 'id');
+            } catch (BeInException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->status === 401
+                        ? 'Der be-in-API-Schlüssel wurde abgelehnt. Bitte prüfen Sie den Schlüssel.'
+                        : 'be-in ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.',
+                ], 422);
+            }
+
+            // Some partner keys list no locations at all. Then, or for an id
+            // typed in by hand, a test code is the only way to verify it.
+            if (! in_array($validated['location_id'], $locationIds, true)) {
+                try {
+                    $client->generateQrCode(
+                        $apiKey,
+                        $validated['location_id'],
+                        $validated['pod_id'] ?? null,
+                        GymBeInIntegration::MIN_VALIDITY_MINUTES,
+                        ['purpose' => 'connection-test']
+                    );
+                } catch (BeInException $e) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'be-in hat den Standort abgelehnt. Bitte prüfen Sie die Standort-ID.'
+                            .($e->status ? " (be-in: {$e->status}".($e->errorCode ? ", {$e->errorCode}" : '').')' : ''),
+                    ], 422);
+                }
+            }
+        }
+
+        $attributes = [
+            'enabled' => $validated['enabled'],
+            'api_key' => $apiKey,
+            'location_id' => $validated['location_id'] ?? null,
+            'pod_id' => $validated['pod_id'] ?? null,
+            'validity_minutes' => $validated['validity_minutes'] ?? null,
+        ];
+
+        // Webhook endpoints belong to a partner key: a new key needs a new endpoint.
+        if ($integration && $integration->api_key !== $apiKey) {
+            $attributes += ['webhook_endpoint_id' => null, 'webhook_secret' => null, 'webhook_token' => null];
+        }
+
+        $integration = $gym->beInIntegration()->updateOrCreate(['gym_id' => $gym->id], $attributes);
+
+        $message = 'Die be-in-Anbindung wurde gespeichert.';
+
+        if ($integration->enabled && ! $integration->hasWebhook()) {
+            try {
+                $beIn->registerWebhook($integration);
+            } catch (BeInException) {
+                $message .= ' Der Webhook für Check-ins konnte noch nicht eingerichtet werden; Scans werden erst danach als Check-in erfasst. Bitte speichern Sie später erneut.';
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $message,
+            'beIn' => $this->beInPayload($gym->refresh()),
+        ]);
+    }
+
+    /**
+     * Load the be-in locations and pods the partner key may use.
+     */
+    public function beInLocations(LoadBeInLocationsRequest $request, BeInClient $client): JsonResponse
+    {
+        $gym = Auth::user()->currentGym;
+        $this->authorize('manage', $gym);
+
+        $apiKey = filled($request->validated('api_key')) ? trim($request->validated('api_key')) : $gym->beInIntegration?->api_key;
+
+        if (empty($apiKey)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bitte geben Sie Ihren be-in-API-Schlüssel ein.',
+            ], 422);
+        }
+
+        try {
+            $locations = $client->listLocations($apiKey);
+            $pods = $client->listPods($apiKey);
+        } catch (BeInException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->status === 401
+                    ? 'Der be-in-API-Schlüssel wurde abgelehnt. Bitte prüfen Sie den Schlüssel.'
+                    : 'be-in ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'locations' => $locations,
+            'pods' => $pods,
+        ]);
+    }
+
+    /**
+     * Remove the be-in integration; members get gymportal.io codes again.
+     */
+    public function removeBeInSettings(): JsonResponse
+    {
+        $gym = Auth::user()->currentGym;
+        $this->authorize('manage', $gym);
+
+        $gym->beInIntegration()->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Die be-in-Anbindung wurde entfernt. Ihre Mitglieder erhalten wieder den QR-Code von gymportal.io.',
+            'beIn' => $this->beInPayload($gym->refresh()),
         ]);
     }
 
