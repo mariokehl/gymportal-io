@@ -551,7 +551,7 @@ class AgentReadController extends AgentController
      */
     public function monthlyInsights(Request $request, MonthlyInsightsService $insights): JsonResponse
     {
-        $months = min(max((int) $request->query('months', 12), 1), 36);
+        $months = min(max((int) $request->query('months', 12), 1), 120);
         $withMoney = $this->client($request)->can('payments.read');
         $today = today();
 

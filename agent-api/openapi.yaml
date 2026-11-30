@@ -96,7 +96,7 @@ paths:
         list_fees_left are plan prices per month without discounts, add-ons, pauses or actual payments:
         a measure of contract volume, not revenue.
       x-ability: stats.read
-      parameters: [ { name: months, in: query, schema: { type: integer, default: 12, maximum: 36 } } ]
+      parameters: [ { name: months, in: query, schema: { type: integer, default: 12, maximum: 120 } } ]
       responses: { '200': { $ref: '#/components/responses/Ok' } }
   /insights/inactive-members:
     get:

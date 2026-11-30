@@ -133,6 +133,6 @@ class AgentMonthlyInsightsTest extends TestCase
     public function it_needs_stats_read_and_caps_the_months(): void
     {
         $this->insights(['members.read'])->assertStatus(403);
-        $this->assertCount(36, $this->insights(['stats.read'], '?months=99')->assertOk()->json('data.months'));
+        $this->assertCount(120, $this->insights(['stats.read'], '?months=999')->assertOk()->json('data.months'));
     }
 }
