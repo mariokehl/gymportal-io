@@ -38,10 +38,15 @@ class DunningService
     /**
      * Escalate all eligible members of a gym by at most one level per run.
      *
-     * @return array{escalated: int, skipped: int, notices: array<int, DunningNotice>}
+     * Members who settled every claim first leave the dunning process, so a
+     * later arrear starts over at the reminder instead of continuing at the
+     * level reached back then.
+     *
+     * @return array{escalated: int, skipped: int, reset: int, notices: array<int, DunningNotice>}
      */
     public function processGym(Gym $gym, bool $dryRun = false): array
     {
+        $reset = $this->resetSettledMembers($gym, $dryRun);
         $escalated = 0;
         $skipped = 0;
         $notices = [];
@@ -57,7 +62,40 @@ class DunningService
             }
         }
 
-        return ['escalated' => $escalated, 'skipped' => $skipped, 'notices' => $notices];
+        return ['escalated' => $escalated, 'skipped' => $skipped, 'reset' => $reset, 'notices' => $notices];
+    }
+
+    /**
+     * Reset the dunning state of members that reached a level but no longer
+     * owe anything, e.g. because the payment arrived or was settled manually. Members in collection keep their state; the collection case
+     * decides about it.
+     */
+    public function resetSettledMembers(Gym $gym, bool $dryRun = false): int
+    {
+        $members = Member::where('gym_id', $gym->id)
+            ->whereHas('dunningNotices', fn ($query) => $query->whereIn('level', self::AUTOMATIC_LEVELS))
+            // A payment Mollie is still processing is no dunnable claim, but it
+            // may still fail; keep the level until it is actually settled.
+            ->whereDoesntHave('payments', fn ($query) => $query
+                ->whereIn('status', Payment::DUNNABLE_STATUSES)
+                ->where('due_date', '<', now()))
+            ->whereDoesntHave('collectionCases', fn ($query) => $query->whereIn('status', CollectionCase::OPEN_STATUSES))
+            ->get();
+
+        if ($dryRun) {
+            return $members->count();
+        }
+
+        foreach ($members as $member) {
+            $this->resetForMember($member);
+
+            Log::info('Dunning reset after settled claims', [
+                'member_id' => $member->id,
+                'gym_id' => $gym->id,
+            ]);
+        }
+
+        return $members->count();
     }
 
     /**
@@ -68,8 +106,8 @@ class DunningService
     public function membersWithOverduePayments(Gym $gym): Collection
     {
         return Member::where('gym_id', $gym->id)
-            ->whereHas('payments', fn ($query) => $query->overdue())
-            ->with(['payments' => fn ($query) => $query->overdue(), 'dunningNotices'])
+            ->whereHas('payments', fn ($query) => $query->dunnable())
+            ->with(['payments' => fn ($query) => $query->dunnable(), 'dunningNotices'])
             ->get();
     }
 
@@ -190,7 +228,7 @@ class DunningService
     protected function placeholderData(Member $member, Gym $gym, DunningNotice $notice): array
     {
         $fee = (float) $notice->fee;
-        $total = round((float) $member->payments()->overdue()->sum('amount'), 2);
+        $total = round((float) $member->payments()->dunnable()->sum('amount'), 2);
         $open = round($total - $fee, 2);
         $oldest = $this->oldestOverduePayment($member);
         $period = $gym->getDunningPaymentPeriodDays($notice->level);
@@ -279,7 +317,7 @@ class DunningService
     protected function oldestOverduePayment(Member $member): ?Payment
     {
         return $member->payments()
-            ->overdue()
+            ->dunnable()
             ->reorder()
             ->get()
             ->sortBy(fn (Payment $payment) => $payment->overdue_since)
@@ -313,7 +351,7 @@ class DunningService
         $members = Member::where('gym_id', $gym->id)
             ->whereHas('dunningNotices', fn ($q) => $q->where('level', '>=', DunningNotice::LEVEL_SECOND_NOTICE))
             ->whereDoesntHave('collectionCases', fn ($q) => $q->whereIn('status', CollectionCase::OPEN_STATUSES))
-            ->with(['payments' => fn ($q) => $q->overdue()])
+            ->with(['payments' => fn ($q) => $q->dunnable()])
             ->get();
 
         $rows = [];

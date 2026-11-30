@@ -147,7 +147,7 @@ class CollectionService
                 'handed_over_at' => now(),
             ]);
 
-            $overduePayments = $member->payments()->overdue()->orderBy('due_date')->get();
+            $overduePayments = $member->payments()->dunnable()->orderBy('due_date')->get();
 
             foreach ($overduePayments as $payment) {
                 CollectionClaim::create([
@@ -235,7 +235,7 @@ class CollectionService
         $members = Member::where('gym_id', $gym->id)
             ->whereIn('id', $memberIds)
             ->whereDoesntHave('collectionCases', fn ($q) => $q->whereIn('status', CollectionCase::OPEN_STATUSES))
-            ->with(['payments' => fn ($q) => $q->overdue()])
+            ->with(['payments' => fn ($q) => $q->dunnable()])
             ->get();
 
         $eligible = [];

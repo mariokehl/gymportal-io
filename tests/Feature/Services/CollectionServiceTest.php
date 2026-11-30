@@ -99,6 +99,46 @@ class CollectionServiceTest extends TestCase
         $this->assertSame(0, $member->payments()->overdue()->count());
     }
 
+    public function test_handover_includes_failed_payments_but_not_those_in_processing(): void
+    {
+        $gym = $this->activeGym();
+        $member = $this->readyMember($gym, amount: 50.00, claims: 1);
+
+        $failed = Payment::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'amount' => 30.00,
+            'currency' => 'EUR',
+            'description' => 'Rücklastschrift',
+            'status' => 'failed',
+            'mollie_payment_id' => 'tr_failed',
+            'mollie_status' => 'failed',
+            'due_date' => Carbon::today()->subDays(40),
+        ]);
+
+        $processing = Payment::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'amount' => 20.00,
+            'currency' => 'EUR',
+            'description' => 'Lastschrift in Bearbeitung',
+            'status' => 'pending',
+            'mollie_payment_id' => 'tr_processing',
+            'mollie_status' => 'pending',
+            'due_date' => Carbon::today()->subDays(3),
+        ]);
+
+        $case = $this->service->handOverMember($member, $gym);
+
+        $this->assertEqualsCanonicalizing(
+            [$failed->id, $member->payments()->where('description', 'Mitgliedsbeitrag 1')->value('id')],
+            $case->claims()->pluck('payment_id')->all()
+        );
+        $this->assertEquals(80.00, (float) $case->principal_amount);
+        $this->assertSame('canceled', $failed->fresh()->status);
+        $this->assertSame('pending', $processing->fresh()->status);
+    }
+
     public function test_handover_is_rejected_without_an_active_partner(): void
     {
         $gym = Gym::factory()->create();

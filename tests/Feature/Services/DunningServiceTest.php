@@ -307,4 +307,176 @@ class DunningServiceTest extends TestCase
 
         $this->assertSame([], $this->service->readyForCollection($gym));
     }
+
+    public function test_failed_and_expired_payments_are_dunned(): void
+    {
+        $gym = $this->gym();
+
+        foreach (['failed', 'expired'] as $status) {
+            $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+            $this->overduePayment($member, daysOverdue: 10)->update([
+                'status' => $status,
+                'mollie_payment_id' => 'tr_'.$status,
+                'mollie_status' => $status,
+            ]);
+
+            $notice = $this->service->escalate($member->fresh(), $gym);
+
+            $this->assertNotNull($notice, "A {$status} payment must be dunned.");
+            $this->assertSame(DunningNotice::LEVEL_REMINDER, $notice->level);
+        }
+    }
+
+    public function test_a_payment_mollie_is_still_processing_is_not_dunned(): void
+    {
+        $gym = $this->gym();
+
+        foreach (['open', 'pending'] as $mollieStatus) {
+            $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+            $this->overduePayment($member, daysOverdue: 30)->update([
+                'mollie_payment_id' => 'tr_'.$mollieStatus,
+                'mollie_status' => $mollieStatus,
+            ]);
+
+            $this->assertNull($this->service->escalate($member->fresh(), $gym));
+            $this->assertCount(0, $this->service->membersWithOverduePayments($gym));
+        }
+    }
+
+    public function test_an_open_payment_link_without_mollie_status_is_dunned(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+
+        // Payment links only carry the link id; the member has to act on them.
+        $this->overduePayment($member, daysOverdue: 10)->update([
+            'payment_method' => 'mollie_paymentlink',
+            'mollie_payment_id' => 'pl_link',
+            'mollie_status' => null,
+        ]);
+
+        $this->assertNotNull($this->service->escalate($member->fresh(), $gym));
+    }
+
+    public function test_the_dunned_total_leaves_out_payments_in_processing(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $this->overduePayment($member, amount: 30.00, daysOverdue: 40);
+        $this->overduePayment($member, amount: 20.00, daysOverdue: 10)->update([
+            'mollie_payment_id' => 'tr_processing',
+            'mollie_status' => 'pending',
+        ]);
+
+        $this->assertSame(30.0, (float) $member->payments()->dunnable()->sum('amount'));
+    }
+
+    public function test_the_run_resets_members_who_settled_their_claims(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $payment = $this->overduePayment($member, daysOverdue: 10);
+
+        $this->service->escalate($member->fresh(), $gym);
+        $this->assertSame(DunningNotice::LEVEL_REMINDER, $member->fresh()->current_dunning_level);
+        $this->assertSame('overdue', $member->fresh()->status);
+
+        $payment->update(['status' => 'paid', 'paid_date' => now()]);
+
+        $result = $this->service->processGym($gym);
+
+        $this->assertSame(1, $result['reset']);
+        $this->assertSame(0, $member->fresh()->current_dunning_level);
+        $this->assertSame('active', $member->fresh()->status);
+    }
+
+    public function test_a_new_arrear_after_a_reset_starts_at_the_reminder_again(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+
+        DunningNotice::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'level' => DunningNotice::LEVEL_FIRST_NOTICE,
+            'fee' => 5,
+            'triggered_at' => Carbon::now()->subMonths(6),
+            'channel' => 'email',
+        ]);
+
+        $this->service->processGym($gym);
+        $this->overduePayment($member, daysOverdue: 10);
+
+        $notice = $this->service->escalate($member->fresh(), $gym);
+
+        $this->assertSame(DunningNotice::LEVEL_REMINDER, $notice->level);
+    }
+
+    public function test_the_run_keeps_the_level_while_a_payment_is_still_processing(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $this->overduePayment($member, daysOverdue: 10);
+        $this->service->escalate($member->fresh(), $gym);
+
+        // The member pays the reminder by a new direct debit that is not settled yet.
+        Payment::where('member_id', $member->id)->update([
+            'mollie_payment_id' => 'tr_retry',
+            'mollie_status' => 'pending',
+        ]);
+
+        $this->assertSame(0, $this->service->processGym($gym)['reset']);
+
+        // Should the debit still fail, dunning continues at the next level.
+        $this->assertSame(DunningNotice::LEVEL_REMINDER, $member->fresh()->current_dunning_level);
+
+        Payment::where('member_id', $member->id)->update(['status' => 'paid', 'mollie_status' => 'paid']);
+
+        $this->assertSame(1, $this->service->processGym($gym)['reset']);
+        $this->assertSame(0, $member->fresh()->current_dunning_level);
+    }
+
+    public function test_the_run_does_not_reset_members_in_collection(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'blocked']);
+
+        DunningNotice::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'level' => DunningNotice::LEVEL_SECOND_NOTICE,
+            'fee' => 10,
+            'triggered_at' => Carbon::now()->subMonth(),
+            'channel' => 'email',
+        ]);
+
+        CollectionCase::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'case_number' => 'CASE-2026-0002',
+            'status' => CollectionCase::STATUS_IN_PROGRESS,
+            'handed_over_at' => Carbon::now()->subDay(),
+        ]);
+
+        $this->assertSame(0, $this->service->processGym($gym)['reset']);
+        $this->assertSame(DunningNotice::LEVEL_SECOND_NOTICE, $member->fresh()->current_dunning_level);
+    }
+
+    public function test_a_dry_run_counts_resets_without_persisting_them(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id]);
+
+        DunningNotice::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'level' => DunningNotice::LEVEL_REMINDER,
+            'fee' => 0,
+            'triggered_at' => Carbon::now()->subWeek(),
+            'channel' => 'email',
+        ]);
+
+        $this->assertSame(1, $this->service->processGym($gym, dryRun: true)['reset']);
+        $this->assertSame(1, DunningNotice::count());
+    }
 }

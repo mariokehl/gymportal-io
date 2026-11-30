@@ -10,6 +10,12 @@ class Payment extends Model
 {
     use HasFactory;
 
+    /** Local statuses of a payment whose amount is still owed. */
+    public const DUNNABLE_STATUSES = ['pending', 'failed', 'expired'];
+
+    /** Mollie statuses of a transaction that is still being processed. */
+    public const MOLLIE_PROCESSING_STATUSES = ['open', 'pending'];
+
     protected $fillable = [
         'gym_id',
         'membership_id',
@@ -248,6 +254,26 @@ class Payment extends Model
     {
         return $query->where('status', 'pending')
             ->where('due_date', '<', now());
+    }
+
+    /**
+     * Overdue claims the member still owes and that the dunning process and
+     * the collection handover act on.
+     *
+     * Besides open payments this covers payments Mollie reported as failed or
+     * expired: nothing replaces them, so the money is still outstanding. A
+     * transaction Mollie is still processing (e.g. a SEPA direct debit before
+     * settlement) is left out, since it may well be paid in a few days.
+     */
+    public function scopeDunnable($query)
+    {
+        return $query->whereIn('status', self::DUNNABLE_STATUSES)
+            ->where('due_date', '<', now())
+            ->where(function ($q) {
+                $q->whereNull('mollie_payment_id')
+                    ->orWhereNull('mollie_status')
+                    ->orWhereNotIn('mollie_status', self::MOLLIE_PROCESSING_STATUSES);
+            });
     }
 
     /**
