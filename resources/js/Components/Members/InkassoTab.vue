@@ -5,6 +5,18 @@
     </div>
 
     <template v-else>
+      <!-- Dunning notices can only be sent by email -->
+      <div v-if="!emailDeliverable && !activeCase" class="flex gap-3 p-4 rounded-lg bg-warning-subtle border border-warning-line text-warning-strong">
+        <AlertTriangle class="w-5 h-5 flex-none text-warning" />
+        <div class="text-sm">
+          <div class="font-semibold">Mahnungen nicht zustellbar</div>
+          <div>
+            Für dieses Mitglied ist keine gültige E-Mail-Adresse hinterlegt. Fällige Mahnstufen werden deshalb nicht erreicht
+            und es werden keine Mahngebühren gebucht. Mahnen Sie postalisch oder tragen Sie eine E-Mail-Adresse nach.
+          </div>
+        </div>
+      </div>
+
       <!-- Dunning levels -->
       <div class="bg-surface rounded-lg shadow-sm p-6">
         <div class="flex items-center justify-between mb-4">
@@ -305,7 +317,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { Link } from '@inertiajs/vue3'
-import { Info } from '@lucide/vue'
+import { Info, AlertTriangle } from '@lucide/vue'
 import StatusPill from '@/Components/Inkasso/StatusPill.vue'
 import HandoverModal from '@/Components/Inkasso/HandoverModal.vue'
 import BookPaymentModal from '@/Components/Inkasso/BookPaymentModal.vue'
@@ -333,6 +345,7 @@ const loading = ref(true)
 const cases = ref([])
 const notices = ref([])
 const currentLevel = ref(0)
+const emailDeliverable = ref(true)
 const settings = ref({ active: false })
 const rejectionReason = ref(null)
 
@@ -373,6 +386,7 @@ const load = async () => {
     cases.value = data.cases ?? []
     notices.value = data.dunning_notices ?? []
     currentLevel.value = data.current_level ?? 0
+    emailDeliverable.value = data.email_deliverable ?? true
     settings.value = data.settings ?? { active: false }
     emit('case-count', cases.value.length)
   } finally {

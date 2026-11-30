@@ -53,11 +53,12 @@ class ProcessDunning extends Command
             $totalEscalated += $result['escalated'];
 
             $this->line(sprintf(
-                '%s: %d eskaliert, %d übersprungen, %d zurückgesetzt',
+                '%s: %d eskaliert, %d übersprungen, %d zurückgesetzt, %d nicht zustellbar',
                 $gym->name,
                 $result['escalated'],
                 $result['skipped'],
-                $result['reset']
+                $result['reset'],
+                $result['undeliverable']
             ));
 
             foreach ($result['notices'] as $notice) {

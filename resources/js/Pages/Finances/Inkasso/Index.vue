@@ -79,6 +79,31 @@
         </div>
       </div>
 
+      <!-- Members whose next dunning level is due but who cannot be mailed -->
+      <div v-if="undeliverableMembers.length" class="flex gap-3 p-4 rounded-lg bg-warning-subtle border border-warning-line text-warning-strong">
+        <AlertTriangle class="w-5 h-5 flex-none text-warning" />
+        <div class="text-sm min-w-0">
+          <div class="font-semibold">
+            {{ undeliverableMembers.length === 1 ? '1 Mahnung' : `${undeliverableMembers.length} Mahnungen` }} nicht zustellbar
+          </div>
+          <div>
+            Für diese Mitglieder ist keine gültige E-Mail-Adresse hinterlegt. Die fällige Mahnstufe wird deshalb nicht erreicht
+            und es wird keine Mahngebühr gebucht. Mahnen Sie postalisch oder tragen Sie eine E-Mail-Adresse nach.
+          </div>
+          <ul class="mt-2 space-y-1">
+            <li v-for="member in undeliverableMembers" :key="member.id" class="flex flex-wrap items-center gap-x-2">
+              <Link
+                :href="route('members.show', { member: member.id, tab: 'inkasso' })"
+                class="font-semibold underline underline-offset-2"
+              >{{ member.first_name }} {{ member.last_name }}</Link>
+              <span v-if="member.member_number" class="tabular-nums">· {{ member.member_number }}</span>
+              <span>· Stufe {{ member.level }} fällig</span>
+              <span class="tabular-nums">· {{ formatCurrency(member.open_amount) }} offen</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
       <!-- Runs table -->
       <div v-if="activeTab === 'runs'" class="bg-surface rounded-lg shadow-sm border border-line overflow-clip">
         <div v-if="runs.length === 0" class="p-12 text-center text-ink-muted text-sm">
@@ -183,7 +208,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
-import { Plus, Info, ListChecks, UserCheck } from '@lucide/vue'
+import { Plus, Info, ListChecks, UserCheck, AlertTriangle } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import AppShell from '@/Layouts/AppShell.vue'
 import HorizontalScroller from '@/Components/Common/HorizontalScroller.vue'
@@ -197,6 +222,7 @@ defineOptions({ layout: AppShell })
 const props = defineProps({
   runs: { type: Array, default: () => [] },
   readyMembers: { type: Array, default: () => [] },
+  undeliverableMembers: { type: Array, default: () => [] },
   statistics: { type: Object, default: () => ({}) },
   settings: { type: Object, default: () => ({}) },
 })

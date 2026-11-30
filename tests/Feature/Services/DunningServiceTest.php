@@ -490,4 +490,76 @@ class DunningServiceTest extends TestCase
         $this->assertSame(1, $this->service->processGym($gym, dryRun: true)['reset']);
         $this->assertSame(1, DunningNotice::count());
     }
+
+    public function test_a_member_without_a_deliverable_address_is_not_escalated(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create([
+            'gym_id' => $gym->id,
+            'status' => 'active',
+            'email' => 'm-4711'.Member::SYNTHETIC_EMAIL_DOMAIN,
+        ]);
+        $this->overduePayment($member, daysOverdue: 10);
+
+        $this->assertNull($this->service->escalate($member->fresh(), $gym));
+
+        $result = $this->service->processGym($gym);
+
+        $this->assertSame(0, $result['escalated']);
+        $this->assertSame(1, $result['undeliverable']);
+        $this->assertSame(0, DunningNotice::count());
+        $this->assertSame(0, Payment::where('payment_method', 'dunning_fee')->count());
+        $this->assertSame('active', $member->fresh()->status);
+    }
+
+    public function test_an_undeliverable_member_does_not_get_a_fee_at_a_later_level(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'overdue']);
+        $this->overduePayment($member, daysOverdue: 40);
+
+        // Reached the reminder while the address was still valid.
+        DunningNotice::create([
+            'gym_id' => $gym->id,
+            'member_id' => $member->id,
+            'level' => DunningNotice::LEVEL_REMINDER,
+            'fee' => 0,
+            'triggered_at' => Carbon::now()->subDays(20),
+            'channel' => 'email',
+        ]);
+
+        $member->update(['email' => '']);
+
+        $this->assertSame(1, $this->service->processGym($gym)['undeliverable']);
+        $this->assertSame(DunningNotice::LEVEL_REMINDER, $member->fresh()->current_dunning_level);
+        $this->assertSame(0, Payment::where('payment_method', 'dunning_fee')->count());
+    }
+
+    public function test_undeliverable_members_are_listed_with_their_due_level(): void
+    {
+        $gym = $this->gym();
+        $undeliverable = Member::factory()->create([
+            'gym_id' => $gym->id,
+            'email' => 'm-0815'.Member::SYNTHETIC_EMAIL_DOMAIN,
+        ]);
+        $this->overduePayment($undeliverable, amount: 30.00, daysOverdue: 10);
+
+        // Not due yet: nothing to report.
+        $notYetDue = Member::factory()->create([
+            'gym_id' => $gym->id,
+            'email' => 'm-0816'.Member::SYNTHETIC_EMAIL_DOMAIN,
+        ]);
+        $this->overduePayment($notYetDue, daysOverdue: 2);
+
+        // Deliverable: escalated normally, not listed.
+        $deliverable = Member::factory()->create(['gym_id' => $gym->id]);
+        $this->overduePayment($deliverable, daysOverdue: 10);
+
+        $rows = $this->service->undeliverableMembers($gym);
+
+        $this->assertCount(1, $rows);
+        $this->assertTrue($rows[0]['member']->is($undeliverable));
+        $this->assertSame(DunningNotice::LEVEL_REMINDER, $rows[0]['level']);
+        $this->assertSame(30.0, $rows[0]['open_amount']);
+    }
 }
