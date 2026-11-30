@@ -26,7 +26,7 @@
             </div>
           </div>
         </div>
-        <Link :href="route('settings.index')" class="text-sm text-brand-ink font-semibold hover:text-brand-ink-strong">
+        <Link :href="route('settings.index', { tab: 'inkasso' })" class="text-sm text-brand-ink font-semibold hover:text-brand-ink-strong">
           Einstellungen öffnen →
         </Link>
       </div>
@@ -74,7 +74,7 @@
           <div class="font-semibold">Kein Inkassopartner aktiv</div>
           <div>
             Solange kein Partner aktiv ist, können keine Inkassofälle übertragen werden.
-            <Link :href="route('settings.index')" class="font-semibold underline">Jetzt in den Einstellungen aktivieren</Link>.
+            <Link :href="route('settings.index', { tab: 'inkasso' })" class="font-semibold underline">Jetzt in den Einstellungen aktivieren</Link>.
           </div>
         </div>
       </div>
