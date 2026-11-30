@@ -120,8 +120,25 @@
                             class="border-b border-line-subtle pb-3 last:border-b-0 last:pb-0"
                             :class="{ 'hover:bg-surface-muted -mx-2 px-2 py-2 rounded transition-colors cursor-pointer': notification.link }"
                         >
-                            <div class="flex justify-between items-start gap-2">
+                            <div class="flex justify-between items-start gap-3">
+                                <span
+                                    v-if="notificationOrganization(notification)"
+                                    class="w-6 h-6 flex-shrink-0 self-center rounded-md flex items-center justify-center text-xs font-semibold leading-none"
+                                    :style="symbolTileStyle(notificationOrganization(notification))"
+                                    :title="notificationOrganization(notification).name"
+                                    aria-hidden="true">
+                                    {{ resolveSymbol(notificationOrganization(notification)).content }}
+                                </span>
+                                <span
+                                    v-else
+                                    class="w-6 h-6 flex-shrink-0 self-center rounded-md flex items-center justify-center bg-fill text-ink-muted"
+                                    aria-hidden="true">
+                                    <Bell class="w-3.5 h-3.5" />
+                                </span>
                                 <div class="flex-1 min-w-0">
+                                    <p v-if="notificationOrganization(notification)" class="sr-only">
+                                        {{ notificationOrganization(notification).name }}:
+                                    </p>
                                     <p class="text-sm font-medium" :class="notification.read_at ? 'text-ink-secondary' : 'text-ink'">
                                         {{ notification.title }}
                                     </p>
@@ -182,14 +199,16 @@
 </template>
 
 <script setup>
-import { Link } from '@inertiajs/vue3'
+import { computed } from 'vue'
+import { Link, usePage } from '@inertiajs/vue3'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import AppShell from '@/Layouts/AppShell.vue'
-import { Plus, Edit, ChevronRight, Eye } from '@lucide/vue'
+import { Plus, Edit, ChevronRight, Eye, Bell } from '@lucide/vue'
 import MemberStatusBadge from '@/Components/MemberStatusBadge.vue'
 import MemberIdentity from '@/Components/Members/MemberIdentity.vue'
 import Tooltip from '@/Components/Tooltip.vue'
 import { formatDate } from '@/utils/formatters'
+import { resolveSymbol, symbolTileStyle } from '@/utils/organizationSymbol'
 
 defineOptions({ layout: AppShell })
 
@@ -206,6 +225,17 @@ const props = defineProps({
     notifications: Array,
     activeCheckIns: Array
 })
+
+const page = usePage()
+
+// Notifications carry the gym they were raised for. Resolve the symbol from the
+// organizations the user can access, so foreign gyms never show up here.
+const organizationsById = computed(() => new Map(
+    (page.props.auth?.user?.all_gyms ?? []).map((organization) => [String(organization.id), organization])
+))
+
+const notificationOrganization = (notification) =>
+    notification.gym_id != null ? organizationsById.value.get(String(notification.gym_id)) ?? null : null
 
 const REDACTED_STAT_KEYS = ['active_members', 'monthly_revenue']
 
