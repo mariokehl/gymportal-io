@@ -20,7 +20,7 @@
       <div
         v-for="error in validation.errors"
         :key="error"
-        class="text-danger text-sm flex items-center gap-1"
+        class="text-danger text-xs flex items-center gap-1"
       >
         <XCircle class="w-3 h-3 flex-shrink-0" />
         {{ error }}
@@ -29,7 +29,7 @@
 
     <!-- Success Message -->
     <div v-else-if="validation.isValid && modelValue" class="mt-1">
-      <div class="text-success text-sm flex items-center gap-1">
+      <div class="text-success text-xs flex items-center gap-1">
         <CheckCircle class="w-3 h-3 flex-shrink-0" />
         Gültige IBAN für {{ validation.countryName }}
       </div>
