@@ -1,55 +1,55 @@
 <template>
   <AppLayout title="Mahn- & Inkassoläufe">
-    <div class="max-w-7xl mx-auto space-y-6">
+    <div class="space-y-6">
       <!-- Partner header -->
-      <div class="bg-white rounded-lg shadow-sm p-6 flex flex-wrap items-center justify-between gap-5">
+      <div class="bg-surface rounded-lg shadow-sm border border-line p-6 flex flex-wrap items-center justify-between gap-5">
         <div class="flex items-center gap-4">
-          <div class="w-11 h-11 rounded-lg bg-gray-900 text-white flex items-center justify-center font-bold tracking-tight">
+          <div class="w-11 h-11 rounded-lg bg-inverse text-white flex items-center justify-center font-bold tracking-tight">
             DG
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="text-lg font-semibold text-gray-900">DIAGONAL Inkasso</span>
+              <span class="text-lg font-semibold text-ink">DIAGONAL Inkasso</span>
               <span
                 :class="settings.active
-                  ? 'bg-green-100 text-green-700'
-                  : 'bg-gray-100 text-gray-700'"
-                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold"
+                  ? 'bg-success-soft text-success'
+                  : 'bg-fill text-ink-secondary'"
+                class="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold"
               >
                 {{ settings.active ? 'Aktiv' : 'Inaktiv' }}
               </span>
             </div>
-            <div class="text-sm text-gray-500">
+            <div class="text-sm text-ink-muted">
               <template v-if="settings.tenant_id">Mandanten-ID {{ settings.tenant_id }} · </template>
               <template v-if="settings.active">Schnittstelle verbunden</template>
               <template v-else>Kein Inkassopartner aktiv</template>
             </div>
           </div>
         </div>
-        <Link :href="route('settings.index')" class="text-sm text-indigo-600 font-semibold hover:text-indigo-700">
+        <Link :href="route('settings.index')" class="text-sm text-brand-ink font-semibold hover:text-brand-ink-strong">
           Einstellungen öffnen →
         </Link>
       </div>
 
       <!-- Statistics -->
       <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-        <div class="bg-white rounded-lg shadow-sm p-6">
-          <div class="text-sm text-gray-500">Bereit für Inkasso</div>
-          <div class="text-2xl font-bold text-gray-900 mt-1.5">{{ eligibleMembers.length }} Mitglieder</div>
-          <div class="text-xs text-gray-400">{{ formatCurrency(eligibleSum) }} offen</div>
+        <div class="bg-surface rounded-lg shadow-sm border border-line p-6">
+          <p class="text-sm font-medium text-ink-secondary">Bereit für Inkasso</p>
+          <p class="text-2xl font-bold text-ink tabular-nums mt-1.5">{{ eligibleMembers.length }} Mitglieder</p>
+          <p class="text-sm text-ink-muted tabular-nums">{{ formatCurrency(eligibleSum) }} offen</p>
         </div>
-        <div class="bg-white rounded-lg shadow-sm p-6">
-          <div class="text-sm text-gray-500">Im Inkasso</div>
-          <div class="text-2xl font-bold text-indigo-600 mt-1.5">{{ statistics.in_collection_count }} Mitglieder</div>
-          <div class="text-xs text-gray-400">{{ formatCurrency(statistics.in_collection_amount) }} übergeben</div>
+        <div class="bg-surface rounded-lg shadow-sm border border-line p-6">
+          <p class="text-sm font-medium text-ink-secondary">Im Inkasso</p>
+          <p class="text-2xl font-bold text-ink tabular-nums mt-1.5">{{ statistics.in_collection_count }} Mitglieder</p>
+          <p class="text-sm text-ink-muted tabular-nums">{{ formatCurrency(statistics.in_collection_amount) }} übergeben</p>
         </div>
-        <div class="bg-white rounded-lg shadow-sm p-6">
-          <div class="text-sm text-gray-500">Rückläufe &amp; Ablehnungen</div>
-          <div class="text-2xl font-bold text-red-600 mt-1.5">{{ statistics.rejected_count }} Akten</div>
+        <div class="bg-surface rounded-lg shadow-sm border border-line p-6">
+          <p class="text-sm font-medium text-ink-secondary">Rückläufe &amp; Ablehnungen</p>
+          <p class="text-2xl font-bold text-danger tabular-nums mt-1.5">{{ statistics.rejected_count }} Akten</p>
         </div>
-        <div class="bg-white rounded-lg shadow-sm p-6">
-          <div class="text-sm text-gray-500">Realisiert {{ currentYear }}</div>
-          <div class="text-2xl font-bold text-green-700 mt-1.5">{{ formatCurrency(statistics.recovered_amount) }}</div>
+        <div class="bg-surface rounded-lg shadow-sm border border-line p-6">
+          <p class="text-sm font-medium text-ink-secondary">Realisiert {{ currentYear }}</p>
+          <p class="text-2xl font-bold text-success tabular-nums mt-1.5">{{ formatCurrency(statistics.recovered_amount) }}</p>
         </div>
       </div>
 
@@ -59,7 +59,7 @@
         <button
           type="button"
           :disabled="!settings.active || eligibleMembers.length === 0"
-          class="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+          class="inline-flex items-center gap-2 px-4 py-2.5 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-strong transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           @click="showWizard = true"
         >
           <Plus class="w-4 h-4" />
@@ -68,8 +68,8 @@
       </div>
 
       <!-- Hint when the partner is not configured yet -->
-      <div v-if="!settings.active" class="flex gap-3 p-4 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800">
-        <Info class="w-5 h-5 flex-none text-indigo-400" />
+      <div v-if="!settings.active" class="flex gap-3 p-4 rounded-lg bg-info-subtle border border-info-line text-info-strong">
+        <Info class="w-5 h-5 flex-none text-info" />
         <div class="text-sm">
           <div class="font-semibold">Kein Inkassopartner aktiv</div>
           <div>
@@ -80,93 +80,93 @@
       </div>
 
       <!-- Runs table -->
-      <div v-if="activeTab === 'runs'" class="bg-white rounded-lg shadow-sm overflow-hidden">
-        <div v-if="runs.length === 0" class="p-12 text-center text-gray-400 text-sm">
+      <div v-if="activeTab === 'runs'" class="bg-surface rounded-lg shadow-sm border border-line overflow-clip">
+        <div v-if="runs.length === 0" class="p-12 text-center text-ink-muted text-sm">
           Es wurden noch keine Inkassoläufe erstellt.
         </div>
-        <div v-else class="overflow-x-auto">
+        <HorizontalScroller v-else>
           <table class="w-full">
-            <thead class="bg-gray-50">
+            <thead class="bg-surface-muted">
               <tr>
-                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Lauf</th>
-                <th class="text-left px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Übergabedatum</th>
-                <th class="text-left px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Partner</th>
-                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Mitglieder</th>
-                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Betrag</th>
-                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Status</th>
+                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Lauf</th>
+                <th class="text-left px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Übergabedatum</th>
+                <th class="text-left px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Partner</th>
+                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Mitglieder</th>
+                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Betrag</th>
+                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Status</th>
               </tr>
             </thead>
             <tbody>
               <tr
                 v-for="run in runs"
                 :key="run.id"
-                class="border-t border-gray-100 hover:bg-gray-50 cursor-pointer"
+                class="border-t border-line-subtle hover:bg-surface-muted cursor-pointer"
                 @click="openRun(run)"
               >
-                <td class="px-6 py-4 text-sm font-semibold text-indigo-600">{{ run.run_number }}</td>
-                <td class="px-3 py-4 text-sm text-gray-700">{{ formatDate(run.handed_over_at) }}</td>
-                <td class="px-3 py-4 text-sm text-gray-700">DIAGONAL Inkasso</td>
-                <td class="px-3 py-4 text-sm text-gray-700 text-right">{{ run.member_count }}</td>
-                <td class="px-3 py-4 text-sm font-semibold text-gray-900 text-right">{{ formatCurrency(run.total_amount) }}</td>
+                <td class="px-6 py-4 text-sm font-semibold text-brand-ink">{{ run.run_number }}</td>
+                <td class="px-3 py-4 text-sm text-ink-secondary">{{ formatDate(run.handed_over_at) }}</td>
+                <td class="px-3 py-4 text-sm text-ink-secondary">DIAGONAL Inkasso</td>
+                <td class="px-3 py-4 text-sm text-ink-secondary text-right">{{ run.member_count }}</td>
+                <td class="px-3 py-4 text-sm font-semibold text-ink text-right">{{ formatCurrency(run.total_amount) }}</td>
                 <td class="px-6 py-4">
                   <StatusPill :label="run.status_text" :color="run.status_color" />
                 </td>
               </tr>
             </tbody>
           </table>
-        </div>
+        </HorizontalScroller>
       </div>
 
       <!-- Ready for collection -->
-      <div v-else class="bg-white rounded-lg shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-gray-100 text-sm text-gray-500">
+      <div v-else class="bg-surface rounded-lg shadow-sm border border-line overflow-clip">
+        <div class="px-6 py-4 border-b border-line-subtle text-sm text-ink-muted">
           Mitglieder mit abgeschlossenem Mahnprozess. Ausgeschlossene Mitglieder werden im Inkassolauf nicht übergeben.
         </div>
-        <div v-if="readyMembers.length === 0" class="p-12 text-center text-gray-400 text-sm">
+        <div v-if="readyMembers.length === 0" class="p-12 text-center text-ink-muted text-sm">
           Aktuell ist kein Mitglied bereit für die Inkassoübergabe.
         </div>
-        <div v-else class="overflow-x-auto">
+        <HorizontalScroller v-else>
           <table class="w-full">
-            <thead class="bg-gray-50">
+            <thead class="bg-surface-muted">
               <tr>
-                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Mitglied</th>
-                <th class="text-left px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Mahnstufe</th>
-                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Forderungen</th>
-                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Offen</th>
-                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-gray-500">Hinweis</th>
+                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Mitglied</th>
+                <th class="text-left px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Mahnstufe</th>
+                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Forderungen</th>
+                <th class="text-right px-3 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Offen</th>
+                <th class="text-left px-6 py-3 text-xs font-medium uppercase tracking-wider text-ink-muted">Hinweis</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="member in readyMembers" :key="member.id" class="border-t border-gray-100">
+              <tr v-for="member in readyMembers" :key="member.id" class="border-t border-line-subtle">
                 <td class="px-6 py-4">
                   <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 rounded-full bg-indigo-500 text-white flex items-center justify-center text-xs font-semibold">
+                    <div class="w-8 h-8 rounded-full bg-brand-soft text-brand-ink flex items-center justify-center text-xs font-semibold">
                       {{ initials(member) }}
                     </div>
                     <div>
                       <Link
                         :href="route('members.show', member.id)"
-                        class="text-sm font-medium text-gray-900 hover:text-indigo-600"
+                        class="text-sm font-medium text-ink hover:text-brand-ink"
                       >
                         {{ member.first_name }} {{ member.last_name }}
                       </Link>
-                      <div class="text-xs text-gray-400">{{ member.member_number }}</div>
+                      <div class="text-xs text-ink-muted">{{ member.member_number }}</div>
                     </div>
                   </div>
                 </td>
                 <td class="px-3 py-4">
                   <StatusPill :label="`Stufe ${member.level}`" color="orange" />
                 </td>
-                <td class="px-3 py-4 text-sm text-gray-500 text-right">{{ member.claims }} Positionen</td>
-                <td class="px-3 py-4 text-sm font-semibold text-gray-900 text-right">{{ formatCurrency(member.open_amount) }}</td>
+                <td class="px-3 py-4 text-sm text-ink-muted text-right">{{ member.claims }} Positionen</td>
+                <td class="px-3 py-4 text-sm font-semibold text-ink text-right">{{ formatCurrency(member.open_amount) }}</td>
                 <td class="px-6 py-4">
                   <StatusPill v-if="member.block" :label="member.block" color="red" />
-                  <span v-else class="text-sm text-gray-400">übergabefähig</span>
+                  <span v-else class="text-sm text-ink-muted">übergabefähig</span>
                 </td>
               </tr>
             </tbody>
           </table>
-        </div>
+        </HorizontalScroller>
       </div>
     </div>
 
@@ -185,10 +185,14 @@ import { computed, ref } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
 import { Plus, Info, ListChecks, UserCheck } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
+import AppShell from '@/Layouts/AppShell.vue'
+import HorizontalScroller from '@/Components/Common/HorizontalScroller.vue'
 import TabRail from '@/Components/TabRail.vue'
 import StatusPill from '@/Components/Inkasso/StatusPill.vue'
 import CollectionRunWizard from '@/Components/Inkasso/CollectionRunWizard.vue'
 import { formatCurrency, formatDate } from '@/utils/formatters'
+
+defineOptions({ layout: AppShell })
 
 const props = defineProps({
   runs: { type: Array, default: () => [] },

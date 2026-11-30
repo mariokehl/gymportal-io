@@ -1,7 +1,7 @@
 <template>
   <span
     :class="classes"
-    class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap"
+    class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold whitespace-nowrap"
   >
     {{ label }}
   </span>
@@ -17,15 +17,16 @@ const props = defineProps({
 })
 
 // Tailwind needs the full class names in the source, so they are listed
-// explicitly instead of being interpolated.
+// explicitly instead of being interpolated. Mirrors utils/memberStatus.js:
+// status roles where one exists, orange stays a (dark-remapped) category hue.
 const TONES = {
-  green: 'bg-green-100 text-green-700',
-  gray: 'bg-gray-100 text-gray-700',
-  yellow: 'bg-yellow-100 text-yellow-700',
+  green: 'bg-success-soft text-success',
+  gray: 'bg-fill text-ink-secondary',
+  yellow: 'bg-warning-soft text-warning',
   orange: 'bg-orange-100 text-orange-700',
-  red: 'bg-red-100 text-red-700',
-  indigo: 'bg-indigo-50 text-indigo-800',
-  dark: 'bg-gray-900 text-white',
+  red: 'bg-danger-soft text-danger',
+  indigo: 'bg-info-soft text-info',
+  dark: 'bg-inverse text-white',
 }
 
 const classes = computed(() => TONES[props.color] ?? TONES.gray)

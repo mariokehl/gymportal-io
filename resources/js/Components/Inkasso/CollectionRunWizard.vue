@@ -4,11 +4,11 @@
       class="fixed inset-0 bg-gray-500/75 flex items-center justify-center z-50 p-6 overflow-y-auto"
       @click.self="$emit('close')"
     >
-      <div class="bg-white rounded-lg shadow-lg w-full max-w-3xl max-h-[90vh] flex flex-col">
+      <div class="bg-surface rounded-lg shadow-lg w-full max-w-3xl max-h-[90vh] flex flex-col">
         <!-- Header -->
-        <div class="px-6 pt-6 pb-4 border-b border-gray-200">
-          <h2 class="text-lg font-semibold text-gray-900">Inkassolauf erstellen</h2>
-          <p class="text-sm text-gray-500 mt-1">Übergabe offener Forderungen an DIAGONAL Inkasso</p>
+        <div class="px-6 pt-6 pb-4 border-b border-line">
+          <h2 class="text-lg font-semibold text-ink">Inkassolauf erstellen</h2>
+          <p class="text-sm text-ink-muted mt-1">Übergabe offener Forderungen an DIAGONAL Inkasso</p>
         </div>
 
         <!-- Body -->
@@ -17,12 +17,12 @@
           <div class="flex gap-2">
             <div v-for="(label, index) in STEPS" :key="label" class="flex-1 flex flex-col gap-1.5">
               <div
-                :class="index < step ? 'bg-indigo-600' : 'bg-gray-200'"
+                :class="index < step ? 'bg-brand' : 'bg-fill-strong'"
                 class="h-1 rounded-full"
               />
               <div
                 :class="[
-                  index < step ? 'text-indigo-700' : 'text-gray-400',
+                  index < step ? 'text-brand-ink' : 'text-ink-muted',
                   index === step - 1 ? 'font-semibold' : 'font-normal',
                 ]"
                 class="text-xs"
@@ -36,28 +36,30 @@
           <template v-if="step === 1">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <div class="text-sm font-medium text-gray-700 mb-1.5">Inkassopartner</div>
+                <label for="collection-run-partner" class="block text-sm font-medium text-ink-secondary mb-1.5">Inkassopartner</label>
                 <input
+                  id="collection-run-partner"
                   value="DIAGONAL Inkasso"
                   disabled
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-md text-sm bg-gray-50 text-gray-500"
+                  class="field w-full px-3 py-2.5"
                 >
-                <p class="text-xs text-gray-400 mt-1.5">Aktiver Partner für diese Organisation</p>
+                <p class="text-xs text-ink-muted mt-1.5">Aktiver Partner für diese Organisation</p>
               </div>
               <div>
-                <div class="text-sm font-medium text-gray-700 mb-1.5">Mindestbetrag</div>
+                <label for="collection-run-min-amount" class="block text-sm font-medium text-ink-secondary mb-1.5">Mindestbetrag</label>
                 <input
+                  id="collection-run-min-amount"
                   :value="formatCurrency(settings.min_amount)"
                   disabled
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-md text-sm bg-gray-50 text-gray-500"
+                  class="field w-full px-3 py-2.5"
                 >
-                <p class="text-xs text-gray-400 mt-1.5">Aus den Einstellungen übernommen.</p>
+                <p class="text-xs text-ink-muted mt-1.5">Aus den Einstellungen übernommen.</p>
               </div>
             </div>
 
             <div
               v-if="blockedMembers.length"
-              class="bg-amber-100 border border-amber-200 rounded-lg px-4 py-3.5 text-amber-700"
+              class="bg-warning-subtle border border-warning-line rounded-lg px-4 py-3.5 text-warning-strong"
             >
               <div class="font-semibold text-sm mb-1.5">Ausgeschlossen in diesem Lauf</div>
               <div class="space-y-1">
@@ -70,8 +72,8 @@
 
           <!-- Step 2: preview and selection -->
           <template v-else-if="step === 2">
-            <div class="border border-gray-200 rounded-lg overflow-hidden">
-              <div class="grid grid-cols-[28px_1fr_90px_110px] gap-3 px-4 py-2.5 bg-gray-50 text-xs font-medium uppercase tracking-wider text-gray-500">
+            <div class="border border-line rounded-lg overflow-hidden">
+              <div class="grid grid-cols-[28px_1fr_90px_110px] gap-3 px-4 py-2.5 bg-surface-muted text-xs font-medium uppercase tracking-wider text-ink-muted">
                 <span />
                 <span>Mitglied</span>
                 <span>Stufe</span>
@@ -81,48 +83,48 @@
                 v-for="member in members"
                 :key="member.id"
                 :class="{ 'opacity-50': excluded[member.id] }"
-                class="grid grid-cols-[28px_1fr_90px_110px] gap-3 px-4 py-3 border-t border-gray-100 items-center cursor-pointer"
+                class="grid grid-cols-[28px_1fr_90px_110px] gap-3 px-4 py-3 border-t border-line-subtle items-center cursor-pointer hover:bg-surface-muted"
                 @click="toggle(member.id)"
               >
                 <span
-                  :class="excluded[member.id] ? 'bg-white border-gray-300' : 'bg-indigo-600 border-indigo-600 text-white'"
+                  :class="excluded[member.id] ? 'bg-surface border-line-strong' : 'bg-brand border-brand text-white'"
                   class="w-[18px] h-[18px] rounded border flex items-center justify-center text-xs"
                 >
                   <Check v-if="!excluded[member.id]" class="w-3 h-3" />
                 </span>
                 <span class="text-sm">
-                  <span class="font-medium text-gray-900">{{ member.first_name }} {{ member.last_name }}</span>
-                  <span class="text-gray-400 ml-2 text-xs">{{ member.member_number }}</span>
+                  <span class="font-medium text-ink">{{ member.first_name }} {{ member.last_name }}</span>
+                  <span class="text-ink-muted ml-2 text-xs">{{ member.member_number }}</span>
                 </span>
                 <StatusPill :label="`Stufe ${member.level}`" color="orange" />
-                <span class="text-right text-sm font-semibold text-gray-900">
+                <span class="text-right text-sm font-semibold text-ink tabular-nums">
                   {{ formatCurrency(member.open_amount) }}
                 </span>
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-px bg-gray-200 border border-gray-200 rounded-lg overflow-hidden">
-              <div class="bg-gray-50 p-3.5">
-                <div class="text-xs uppercase tracking-wider text-gray-500">Mitglieder</div>
-                <div class="text-lg font-bold text-gray-900 mt-1">{{ selected.length }}</div>
+            <div class="grid grid-cols-2 gap-px bg-line border border-line rounded-lg overflow-hidden">
+              <div class="bg-surface-muted p-3.5">
+                <p class="text-xs font-medium text-ink-muted">Mitglieder</p>
+                <p class="text-lg font-bold text-ink tabular-nums mt-1">{{ selected.length }}</p>
               </div>
-              <div class="bg-gray-50 p-3.5">
-                <div class="text-xs uppercase tracking-wider text-gray-500">Hauptforderung</div>
-                <div class="text-lg font-bold text-gray-900 mt-1">{{ formatCurrency(principal) }}</div>
+              <div class="bg-surface-muted p-3.5">
+                <p class="text-xs font-medium text-ink-muted">Hauptforderung</p>
+                <p class="text-lg font-bold text-ink tabular-nums mt-1">{{ formatCurrency(principal) }}</p>
               </div>
             </div>
           </template>
 
           <!-- Step 3: confirmation -->
           <template v-else>
-            <div class="border border-gray-200 rounded-lg p-4">
-              <div class="text-2xl font-bold text-gray-900">{{ formatCurrency(principal) }}</div>
-              <div class="text-sm text-gray-500 mt-1">
+            <div class="border border-line rounded-lg p-4">
+              <p class="text-2xl font-bold text-ink tabular-nums">{{ formatCurrency(principal) }}</p>
+              <div class="text-sm text-ink-muted mt-1">
                 {{ selected.length }} Mitglieder · DIAGONAL Inkasso
               </div>
             </div>
 
-            <div class="bg-amber-100 border border-amber-200 rounded-lg px-4 py-3.5 text-amber-700">
+            <div class="bg-warning-subtle border border-warning-line rounded-lg px-4 py-3.5 text-warning-strong">
               <div class="font-semibold text-sm mb-1.5">Mit der Übergabe passiert Folgendes</div>
               <div class="space-y-1 text-sm">
                 <div>· Die betroffenen Mitglieder erhalten Mahnstufe 4 (Inkasso) und eine Zugangssperre.</div>
@@ -132,15 +134,15 @@
               </div>
             </div>
 
-            <p v-if="form.errors.member_ids" class="text-sm text-red-600">{{ form.errors.member_ids }}</p>
+            <p v-if="form.errors.member_ids" class="text-sm text-danger">{{ form.errors.member_ids }}</p>
           </template>
         </div>
 
         <!-- Footer -->
-        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-2.5">
+        <div class="px-6 py-4 border-t border-line bg-surface-muted rounded-b-lg flex justify-end gap-2.5">
           <button
             type="button"
-            class="px-4 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-md text-sm font-medium hover:bg-gray-50 transition-colors"
+            class="px-4 py-2 bg-surface border border-line-strong text-ink-secondary rounded-lg text-sm font-medium hover:bg-surface-muted transition-colors"
             @click="step === 1 ? $emit('close') : step--"
           >
             {{ step === 1 ? 'Abbrechen' : 'Zurück' }}
@@ -149,7 +151,7 @@
             v-if="step < 3"
             type="button"
             :disabled="step === 2 && selected.length === 0"
-            class="px-4 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+            class="px-4 py-2 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-strong transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             @click="step++"
           >
             Weiter
@@ -158,7 +160,7 @@
             v-else
             type="button"
             :disabled="form.processing"
-            class="px-4 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-60"
+            class="px-4 py-2 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-strong transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             @click="submit"
           >
             {{ form.processing ? 'Wird übergeben …' : 'Inkassolauf starten' }}

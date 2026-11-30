@@ -2,10 +2,10 @@
 <template>
     <div class="space-y-6">
         <!-- Header -->
-        <div class="bg-white rounded-lg shadow-sm p-6 flex flex-wrap items-end gap-6">
+        <div class="bg-surface rounded-lg shadow-sm p-6 flex flex-wrap items-end gap-6">
             <div class="flex-1 min-w-[280px]">
-                <div class="text-lg font-semibold text-gray-900">Inkasso</div>
-                <div class="text-sm text-gray-500 mt-0.5">
+                <div class="text-lg font-semibold text-ink">Inkasso</div>
+                <div class="text-sm text-ink-muted mt-0.5">
                     Inkassopartner, Übergaberegeln, Mahnstufen und Gebühren
                 </div>
             </div>
@@ -13,60 +13,60 @@
 
         <!-- Partner not active: selection cards -->
         <div v-if="!settings.active" class="space-y-5">
-            <div class="flex gap-3 p-4 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800">
+            <div class="flex gap-3 p-4 rounded-lg bg-info-subtle border border-info-line text-info-strong">
                 <div class="text-sm">
                     <div class="font-semibold">Kein Inkassopartner aktiv</div>
                     <div>
                         Solange kein Partner aktiv ist, können keine Inkassofälle übertragen werden.
-                        Aktiviere einen Partner, um Inkassoläufe zu starten.
+                        Aktivieren Sie einen Partner, um Inkassoläufe zu starten.
                     </div>
                 </div>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div class="bg-white rounded-lg shadow-sm p-6 flex flex-col gap-3.5 border border-indigo-200">
+                <div class="bg-surface rounded-lg shadow-sm p-6 flex flex-col gap-3.5 border border-brand-line">
                     <div class="flex items-center gap-3.5">
-                        <div class="w-11 h-11 rounded-lg bg-gray-900 text-white flex items-center justify-center font-bold">
+                        <div class="w-11 h-11 rounded-lg bg-inverse text-white flex items-center justify-center font-bold">
                             DG
                         </div>
                         <div>
-                            <div class="text-lg font-semibold text-gray-900">DIAGONAL Inkasso</div>
-                            <div class="text-sm text-gray-500">Forderungsmanagement · DIAGONAL Gruppe</div>
+                            <div class="text-lg font-semibold text-ink">DIAGONAL Inkasso</div>
+                            <div class="text-sm text-ink-muted">Forderungsmanagement · DIAGONAL Gruppe</div>
                         </div>
                     </div>
-                    <p class="text-sm text-gray-700">
+                    <p class="text-sm text-ink-secondary">
                         Modernes Forderungsmanagement mit empathischer Schuldneransprache. Automatisierte
                         Übergabe offener Forderungen, laufende Statusrückmeldungen im Mitgliederkonto.
                     </p>
-                    <div class="flex flex-col gap-1.5 text-xs text-gray-600">
+                    <div class="flex flex-col gap-1.5 text-xs text-ink-muted">
                         <div>· Automatisierte Übergabe aus dem Inkassolauf</div>
                         <div>· Statusrückmeldungen und Zahlungseingänge je Akte</div>
                         <div>· Einrichtung mit Mandanten-ID, Benutzername und Passwort</div>
                     </div>
                     <button
                         type="button"
-                        class="mt-auto px-4 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors"
+                        class="mt-auto px-4 py-2.5 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-strong transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         @click="showSetup = true"
                     >
                         Jetzt aktivieren
                     </button>
                 </div>
 
-                <div class="bg-white rounded-lg shadow-sm p-6 flex flex-col gap-3.5 opacity-55">
+                <div class="bg-surface rounded-lg shadow-sm p-6 flex flex-col gap-3.5">
                     <div class="flex items-center gap-3.5">
-                        <div class="w-11 h-11 rounded-lg bg-gray-200 text-gray-500 flex items-center justify-center font-bold">
+                        <div class="w-11 h-11 rounded-lg bg-fill-strong text-ink-muted flex items-center justify-center font-bold">
                             –
                         </div>
                         <div>
-                            <div class="text-lg font-semibold text-gray-900">Weitere Inkassopartner</div>
-                            <div class="text-sm text-gray-500">Bald verfügbar</div>
+                            <div class="text-lg font-semibold text-ink-secondary">Weitere Inkassopartner</div>
+                            <div class="text-sm text-ink-muted">Bald verfügbar</div>
                         </div>
                     </div>
-                    <p class="text-sm text-gray-700">
+                    <p class="text-sm text-ink-muted">
                         Zusätzliche Partnerintegrationen folgen. Für Partner ohne Integration steht das
                         manuelle Verfahren über den Detailexport eines Inkassolaufs zur Verfügung.
                     </p>
-                    <div class="mt-auto px-4 py-2.5 bg-gray-100 text-gray-400 rounded-lg text-sm font-medium text-center cursor-not-allowed">
+                    <div class="mt-auto px-4 py-2.5 bg-fill text-ink-muted rounded-lg text-sm font-medium text-center cursor-not-allowed">
                         Nicht verfügbar
                     </div>
                 </div>
@@ -75,13 +75,13 @@
 
         <!-- Partner active: full configuration -->
         <div v-else class="space-y-5">
-            <div class="flex flex-wrap gap-3 p-4 rounded-lg bg-green-100 border border-green-200 items-center justify-between">
+            <div class="flex flex-wrap gap-3 p-4 rounded-lg bg-success-subtle border border-success-line items-center justify-between">
                 <div class="flex gap-3 items-center">
-                    <CheckCircle2 class="w-5 h-5 text-green-500 flex-none" />
-                    <div class="text-green-800 text-sm">
+                    <CheckCircle2 class="w-5 h-5 text-success flex-none" />
+                    <div class="text-success-strong text-sm">
                         <div class="font-semibold flex items-center gap-2">
                             DIAGONAL Inkasso aktiv
-                            <span v-if="settings.sandbox" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">
+                            <span v-if="settings.sandbox" class="px-2 py-0.5 rounded-full bg-warning-soft text-warning-strong text-xs font-semibold">
                                 Testumgebung
                             </span>
                         </div>
@@ -91,104 +91,104 @@
                         </div>
                     </div>
                 </div>
-                <Link :href="route('finances.inkasso.index')" class="text-sm text-green-800 font-semibold whitespace-nowrap">
+                <Link :href="route('finances.inkasso.index')" class="text-sm text-success-strong font-semibold hover:underline whitespace-nowrap">
                     Zu den Inkassoläufen →
                 </Link>
             </div>
 
             <!-- Interface credentials -->
-            <div class="bg-white rounded-lg shadow-sm p-6">
-                <div class="text-lg font-semibold text-gray-900 mb-1">Stammdaten der Schnittstelle</div>
-                <div class="text-sm text-gray-500 mb-5">
-                    Diese Daten erhältst du von DIAGONAL. Sie gelten für diese Organisation.
+            <div class="bg-surface rounded-lg shadow-sm p-6">
+                <div class="text-lg font-semibold text-ink mb-1">Stammdaten der Schnittstelle</div>
+                <div class="text-sm text-ink-muted mb-5">
+                    Diese Daten erhalten Sie von DIAGONAL. Sie gelten für diese Organisation.
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Mandanten-ID</label>
-                        <input v-model="form.tenant_id" type="text" class="input-field" >
-                        <p v-if="errors.tenant_id" class="mt-1 text-sm text-red-600">{{ errors.tenant_id }}</p>
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Mandanten-ID</label>
+                        <input v-model="form.tenant_id" type="text" class="field w-full px-3 py-2.5" >
+                        <p v-if="errors.tenant_id" class="mt-1 text-sm text-danger">{{ errors.tenant_id }}</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Gläubigernummer</label>
-                        <input v-model="form.client_number" type="text" maxlength="5" class="input-field" >
-                        <p class="text-xs text-gray-400 mt-1.5">Genau 5 Zeichen, von DIAGONAL vergeben.</p>
-                        <p v-if="errors.client_number" class="mt-1 text-sm text-red-600">{{ errors.client_number }}</p>
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Gläubigernummer</label>
+                        <input v-model="form.client_number" type="text" maxlength="5" class="field w-full px-3 py-2.5" >
+                        <p class="text-xs text-ink-muted mt-1.5">Genau 5 Zeichen, von DIAGONAL vergeben.</p>
+                        <p v-if="errors.client_number" class="mt-1 text-sm text-danger">{{ errors.client_number }}</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Benutzername</label>
-                        <input v-model="form.username" type="text" class="input-field" >
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Benutzername</label>
+                        <input v-model="form.username" type="text" class="field w-full px-3 py-2.5" >
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Passwort</label>
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Passwort</label>
                         <input
                             v-model="form.password"
                             type="password"
                             :placeholder="settings.has_password ? '•••••••••• (gespeichert)' : ''"
                             autocomplete="new-password"
-                            class="input-field"
+                            class="field w-full px-3 py-2.5"
                         >
-                        <p class="text-xs text-gray-400 mt-1.5">Verschlüsselt gespeichert. Zum Ändern neu eingeben.</p>
+                        <p class="text-xs text-ink-muted mt-1.5">Verschlüsselt gespeichert. Zum Ändern neu eingeben.</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Gläubigername auf der Akte</label>
-                        <input v-model="form.creditor_name" type="text" class="input-field" >
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Gläubigername auf der Akte</label>
+                        <input v-model="form.creditor_name" type="text" class="field w-full px-3 py-2.5" >
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Ansprechpartner beim Studio</label>
-                        <input v-model="form.contact" type="text" class="input-field" >
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Ansprechpartner beim Studio</label>
+                        <input v-model="form.contact" type="text" class="field w-full px-3 py-2.5" >
                     </div>
                 </div>
                 <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
                     <button
                         type="button"
                         :disabled="testing"
-                        class="px-3.5 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-md text-sm font-medium hover:bg-gray-50 transition-colors disabled:opacity-60"
+                        class="px-4 py-2.5 bg-surface border border-line-strong text-ink-secondary rounded-lg text-sm font-medium hover:bg-surface-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         @click="testConnection"
                     >
-                        {{ testing ? 'Prüfe Verbindung …' : 'Verbindung testen' }}
+                        {{ testing ? 'Verbindung wird geprüft …' : 'Verbindung testen' }}
                     </button>
-                    <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                    <label class="flex items-center gap-2 text-sm text-ink-secondary cursor-pointer">
                         <input
                             v-model="form.sandbox"
                             type="checkbox"
-                            class="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                            class="w-4 h-4 rounded border-line-strong text-brand-ink"
                         >
                         Testumgebung verwenden
                     </label>
-                    <span v-if="testResult" :class="testResult.success ? 'text-green-700' : 'text-red-600'" class="text-sm">
+                    <span v-if="testResult" :class="testResult.success ? 'text-success' : 'text-danger'" class="text-sm">
                         {{ testResult.message }}
                     </span>
                 </div>
-                <p class="text-xs text-gray-400 mt-2">
+                <p class="text-xs text-ink-muted mt-2">
                     Ist die Option aktiv, gehen alle Anfragen an das DIAGONAL-Testsystem. Es werden keine
                     echten Akten angelegt. Zum Übernehmen die Einstellungen speichern.
                 </p>
             </div>
 
             <!-- Handover rules -->
-            <div class="bg-white rounded-lg shadow-sm p-6 space-y-5">
+            <div class="bg-surface rounded-lg shadow-sm p-6 space-y-5">
                 <div>
-                    <div class="text-lg font-semibold text-gray-900">Übergabe &amp; Rückläufe</div>
-                    <div class="text-sm text-gray-500">
+                    <div class="text-lg font-semibold text-ink">Übergabe &amp; Rückläufe</div>
+                    <div class="text-sm text-ink-muted">
                         Regelt, welche Forderungen übergeben werden und was bei Rückmeldungen des Partners passiert.
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Mindestbetrag für Übergabe</label>
-                        <input v-model="form.min_amount" type="number" step="0.01" min="0" class="input-field" >
-                        <p class="text-xs text-gray-400 mt-1.5">Akten unter diesem Betrag werden vom Partner abgelehnt.</p>
-                        <p v-if="errors.min_amount" class="mt-1 text-sm text-red-600">{{ errors.min_amount }}</p>
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Mindestbetrag für Übergabe</label>
+                        <input v-model="form.min_amount" type="number" step="0.01" min="0" class="field w-full px-3 py-2.5" >
+                        <p class="text-xs text-ink-muted mt-1.5">Akten unter diesem Betrag werden vom Partner abgelehnt.</p>
+                        <p v-if="errors.min_amount" class="mt-1 text-sm text-danger">{{ errors.min_amount }}</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Minderjährige Mitglieder</label>
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Minderjährige Mitglieder</label>
                         <ToggleRow v-model="form.include_minors" label="In Inkassoläufe einbeziehen" />
                     </div>
                 </div>
 
                 <div>
-                    <div class="text-sm font-medium text-gray-700 mb-2.5">Umgang mit Restforderungen bei Ablehnung</div>
+                    <div class="text-sm font-medium text-ink-secondary mb-2.5">Umgang mit Restforderungen bei Ablehnung</div>
                     <div class="flex flex-col gap-2.5">
                         <RadioCard
                             :selected="form.residual_handling === 'always_write_off'"
@@ -206,7 +206,7 @@
                 </div>
 
                 <div>
-                    <div class="text-sm font-medium text-gray-700 mb-2.5">Automatische Übermittlung bei Forderungsrückgaben</div>
+                    <div class="text-sm font-medium text-ink-secondary mb-2.5">Automatische Übermittlung bei Forderungsrückgaben</div>
                     <ToggleRow
                         v-model="form.auto_resubmit"
                         label="Zurückgegebene Forderungen automatisch erneut an DIAGONAL übermitteln"
@@ -215,26 +215,26 @@
             </div>
 
             <!-- Dunning levels -->
-            <div class="bg-white rounded-lg shadow-sm p-6">
-                <div class="text-lg font-semibold text-gray-900 mb-1">Mahnstufen &amp; Gebühren</div>
-                <div class="text-sm text-gray-500 mb-4">
+            <div class="bg-surface rounded-lg shadow-sm p-6">
+                <div class="text-lg font-semibold text-ink mb-1">Mahnstufen &amp; Gebühren</div>
+                <div class="text-sm text-ink-muted mb-4">
                     Stufe 4 ist die Inkassoübergabe. Solange ein Mitglied im Inkasso ist, bleibt die Mahnstufe unverändert.
                     Die Zahlungsfrist erscheint als Datum in der E-Mail der jeweiligen Stufe.
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full border border-gray-200 rounded-lg overflow-hidden">
-                        <thead class="bg-gray-50">
+                    <table class="w-full border border-line rounded-lg overflow-hidden">
+                        <thead class="bg-surface-muted">
                             <tr>
-                                <th class="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-gray-500">Stufe</th>
-                                <th class="text-left px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-gray-500">Auslöser</th>
-                                <th class="text-left px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-gray-500">Gebühr</th>
-                                <th class="text-left px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-gray-500">Zahlungsfrist</th>
-                                <th class="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-gray-500">Wirkung</th>
+                                <th class="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-ink-muted">Stufe</th>
+                                <th class="text-left px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-ink-muted">Auslöser</th>
+                                <th class="text-left px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-ink-muted">Gebühr</th>
+                                <th class="text-left px-3 py-2.5 text-xs font-medium uppercase tracking-wider text-ink-muted">Zahlungsfrist</th>
+                                <th class="text-left px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-ink-muted">Wirkung</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <tr v-for="(level, index) in form.levels" :key="level.level" class="border-t border-gray-100">
-                                <td class="px-4 py-3 text-sm font-semibold text-gray-900">
+                            <tr v-for="(level, index) in form.levels" :key="level.level" class="border-t border-line-subtle">
+                                <td class="px-4 py-3 text-sm font-semibold text-ink">
                                     {{ level.level === 4 ? 'Stufe 4 · Inkasso' : `Stufe ${level.level}` }}
                                 </td>
                                 <td class="px-3 py-3">
@@ -244,16 +244,16 @@
                                             value="manuell über Inkassolauf"
                                             type="text"
                                             readonly
-                                            class="w-48 px-2.5 py-1.5 border border-gray-200 bg-gray-50 text-gray-500 rounded-md text-sm"
+                                            class="field w-48 px-2.5 py-1.5"
                                         >
                                         <template v-else>
                                             <input
                                                 v-model.number="form.levels[index].trigger_days"
                                                 type="number"
                                                 min="0"
-                                                class="w-20 px-2.5 py-1.5 border border-gray-300 rounded-md text-sm"
+                                                class="field w-20 px-2.5 py-1.5"
                                             >
-                                            <span class="text-sm text-gray-600">
+                                            <span class="text-sm text-ink-muted">
                                                 {{ level.level === 1 ? 'Tage nach Fälligkeit' : `Tage nach Stufe ${level.level - 1}` }}
                                             </span>
                                         </template>
@@ -265,7 +265,7 @@
                                         :value="level.level === 4 ? '–' : 'keine'"
                                         type="text"
                                         readonly
-                                        class="w-28 px-2.5 py-1.5 border border-gray-200 bg-gray-50 text-gray-500 rounded-md text-sm"
+                                        class="field w-28 px-2.5 py-1.5"
                                     >
                                     <input
                                         v-else
@@ -273,7 +273,7 @@
                                         type="number"
                                         step="0.01"
                                         min="0"
-                                        class="w-28 px-2.5 py-1.5 border border-gray-300 rounded-md text-sm"
+                                        class="field w-28 px-2.5 py-1.5"
                                     >
                                 </td>
                                 <td class="px-3 py-3">
@@ -283,7 +283,7 @@
                                             value="–"
                                             type="text"
                                             readonly
-                                            class="w-20 px-2.5 py-1.5 border border-gray-200 bg-gray-50 text-gray-500 rounded-md text-sm"
+                                            class="field w-20 px-2.5 py-1.5"
                                         >
                                         <template v-else>
                                             <input
@@ -291,13 +291,13 @@
                                                 type="number"
                                                 min="1"
                                                 max="365"
-                                                class="w-20 px-2.5 py-1.5 border border-gray-300 rounded-md text-sm"
+                                                class="field w-20 px-2.5 py-1.5"
                                             >
-                                            <span class="text-sm text-gray-600">Tage</span>
+                                            <span class="text-sm text-ink-muted">Tage</span>
                                         </template>
                                     </div>
                                 </td>
-                                <td class="px-4 py-3 text-sm text-gray-500">{{ level.effect }}</td>
+                                <td class="px-4 py-3 text-sm text-ink-muted">{{ level.effect }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -305,19 +305,19 @@
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
                     <div>
-                        <label class="block text-sm font-medium text-gray-500 mb-1.5">Übergabepauschale Inkasso</label>
+                        <label class="block text-sm font-medium text-ink-muted mb-1.5">Übergabepauschale Inkasso</label>
                         <input
                             value="Wird automatisch von DIAGONAL erhoben"
                             type="text"
                             disabled
-                            class="input-field bg-gray-50 text-gray-500 cursor-not-allowed"
+                            class="field w-full px-3 py-2.5"
                         >
-                        <p class="text-xs text-gray-400 mt-1.5">Abrechnung direkt mit dem Mitglied und nicht als eigene Forderung.</p>
+                        <p class="text-xs text-ink-muted mt-1.5">Abrechnung direkt mit dem Mitglied und nicht als eigene Forderung.</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Verzugszinsen p. a. (%)</label>
-                        <input v-model="form.default_interest_rate" type="number" step="0.01" min="0" max="100" class="input-field" >
-                        <p class="text-xs text-gray-400 mt-1.5">Berechnung durch den Partner ab Übergabedatum.</p>
+                        <label class="block text-sm font-medium text-ink-secondary mb-1.5">Verzugszinsen p. a. (%)</label>
+                        <input v-model="form.default_interest_rate" type="number" step="0.01" min="0" max="100" class="field w-full px-3 py-2.5" >
+                        <p class="text-xs text-ink-muted mt-1.5">Berechnung durch den Partner ab Übergabedatum.</p>
                     </div>
                 </div>
             </div>
@@ -325,7 +325,7 @@
             <div class="flex justify-end gap-2.5">
                 <button
                     type="button"
-                    class="px-4 py-2.5 bg-white border border-gray-300 text-gray-700 rounded-md text-sm font-medium hover:bg-gray-50 transition-colors"
+                    class="px-4 py-2.5 bg-surface border border-line-strong text-ink-secondary rounded-lg text-sm font-medium hover:bg-surface-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     @click="deactivate"
                 >
                     Inkassopartner deaktivieren
@@ -333,7 +333,7 @@
                 <button
                     type="button"
                     :disabled="saving"
-                    class="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-60"
+                    class="px-5 py-2.5 bg-brand text-white rounded-lg text-sm font-medium hover:bg-brand-strong transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     @click="save"
                 >
                     {{ saving ? 'Speichert …' : 'Speichern' }}
@@ -432,7 +432,7 @@ const save = async () => {
     } catch (error) {
         if (error.response?.status === 422) {
             Object.assign(errors, flattenErrors(error.response.data.errors))
-            emit('error', 'Bitte prüfe die markierten Felder.')
+            emit('error', 'Bitte prüfen Sie die markierten Felder.')
         } else {
             emit('error', 'Die Inkasso-Einstellungen konnten nicht gespeichert werden.')
         }
@@ -492,11 +492,3 @@ function flattenErrors(source) {
 
 load()
 </script>
-
-<style scoped>
-@reference "tailwindcss";
-
-.input-field {
-    @apply w-full px-3 py-2.5 border border-gray-300 rounded-md text-sm focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600;
-}
-</style>
