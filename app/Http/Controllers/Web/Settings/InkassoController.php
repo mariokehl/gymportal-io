@@ -27,6 +27,8 @@ class InkassoController extends Controller
             return response()->json(['error' => 'Kein Gym ausgewählt'], 404);
         }
 
+        $this->authorize('update', $gym);
+
         return response()->json(['settings' => $gym->getInkassoSettingsForDisplay()]);
     }
 

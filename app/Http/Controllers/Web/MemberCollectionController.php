@@ -26,6 +26,7 @@ class MemberCollectionController extends Controller
     public function show(Member $member): JsonResponse
     {
         $this->authorize('view', $member);
+        $this->authorize('viewAny', CollectionCase::class);
 
         $cases = CollectionCase::where('member_id', $member->id)
             ->with(['claims', 'payments', 'run'])
