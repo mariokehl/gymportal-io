@@ -251,31 +251,31 @@ class EmailTemplateService
                 'name' => 'Zahlungserinnerung',
                 'subject' => 'Zahlungserinnerung - [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>sicher ist es Ihnen entgangen: Für Ihre Mitgliedschaft bei <strong>[Fitnessstudio-Name]</strong> ist noch ein Betrag offen.</p>
+                    <p>sicher ist es dir entgangen: Für deine Mitgliedschaft bei <strong>[Fitnessstudio-Name]</strong> ist noch ein Betrag offen.</p>
 
                     <ul>
                         <li><strong>Offener Betrag:</strong> [Offener-Betrag] EUR</li>
                         <li><strong>Fällig seit:</strong> [Faelligkeitsdatum]</li>
                     </ul>
 
-                    <p>Wir bitten Sie, den Betrag bis zum <strong>[Zahlungsfrist]</strong> auszugleichen. Falls sich die Zahlung bereits überschnitten hat, betrachten Sie diese E-Mail bitte als gegenstandslos.</p>
+                    <p>Bitte gleiche den Betrag bis zum <strong>[Zahlungsfrist]</strong> aus. Falls sich die Zahlung bereits überschnitten hat, betrachte diese E-Mail bitte als gegenstandslos.</p>
 
-                    <p>Ihre Zahlungsdaten können Sie jederzeit in Ihrem Mitgliederbereich prüfen:<br>
+                    <p>Deine Zahlungsdaten kannst du jederzeit in deinem Mitgliederbereich prüfen:<br>
                     <strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
 
-                    <p>Bei Fragen erreichen Sie uns unter <strong>[Telefon]</strong>.</p>
+                    <p>Bei Fragen erreichst du uns unter <strong>[Telefon]</strong>.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'dunning_level_2' => [
                 'name' => '1. Mahnung',
                 'subject' => '1. Mahnung - [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
                     <p>trotz unserer Zahlungserinnerung konnten wir bisher keinen Zahlungseingang feststellen. Wir mahnen den offenen Betrag hiermit an.</p>
 
@@ -286,23 +286,23 @@ class EmailTemplateService
                         <li><strong>Fällig seit:</strong> [Faelligkeitsdatum]</li>
                     </ul>
 
-                    <p>Bitte begleichen Sie den Gesamtbetrag bis zum <strong>[Zahlungsfrist]</strong>.</p>
+                    <p>Bitte begleiche den Gesamtbetrag bis zum <strong>[Zahlungsfrist]</strong>.</p>
 
                     <p><strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
 
-                    <p>Sollten Sie Fragen zu dieser Mahnung haben oder eine Ratenzahlung wünschen, sprechen Sie uns bitte an: <strong>[Telefon]</strong>.</p>
+                    <p>Wenn du Fragen zu dieser Mahnung hast oder eine Ratenzahlung wünschst, sprich uns bitte an: <strong>[Telefon]</strong>.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'dunning_level_3' => [
                 'name' => '2. Mahnung',
                 'subject' => '2. Mahnung - letzte Aufforderung - [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>leider ist der offene Betrag trotz Erinnerung und Mahnung weiterhin nicht ausgeglichen. Wir fordern Sie hiermit letztmalig zur Zahlung auf.</p>
+                    <p>leider ist der offene Betrag trotz Erinnerung und Mahnung weiterhin nicht ausgeglichen. Wir fordern dich hiermit letztmalig zur Zahlung auf.</p>
 
                     <ul>
                         <li><strong>Offener Betrag:</strong> [Offener-Betrag] EUR</li>
@@ -311,16 +311,16 @@ class EmailTemplateService
                         <li><strong>Fällig seit:</strong> [Faelligkeitsdatum]</li>
                     </ul>
 
-                    <p><strong>Bitte zahlen Sie den Gesamtbetrag bis zum [Zahlungsfrist].</strong></p>
+                    <p><strong>Bitte zahle den Gesamtbetrag bis zum [Zahlungsfrist].</strong></p>
 
-                    <p>Geht bis dahin keine Zahlung ein, müssen wir die Forderung an unseren Inkassopartner übergeben. Dadurch entstehen weitere Kosten, die Sie zu tragen haben.</p>
+                    <p>Geht bis dahin keine Zahlung ein, müssen wir die Forderung an unseren Inkassopartner übergeben. Dadurch entstehen weitere Kosten, die du tragen musst.</p>
 
                     <p><strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
 
-                    <p>Falls Sie die Forderung für unberechtigt halten oder eine Zahlungsvereinbarung treffen möchten, melden Sie sich bitte umgehend unter <strong>[Telefon]</strong>.</p>
+                    <p>Falls du die Forderung für unberechtigt hältst oder eine Zahlungsvereinbarung treffen möchtest, melde dich bitte umgehend unter <strong>[Telefon]</strong>.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'login_code' => [

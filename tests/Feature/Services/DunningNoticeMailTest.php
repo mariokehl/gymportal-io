@@ -115,7 +115,7 @@ class DunningNoticeMailTest extends TestCase
 
         Mail::assertSent(DunningNoticeMail::class, function (DunningNoticeMail $mail) use ($gym) {
             return $mail->envelope()->subject === "Zahlungserinnerung - {$gym->name}"
-                && str_contains($mail->render(), 'sicher ist es Ihnen entgangen');
+                && str_contains($mail->render(), 'sicher ist es dir entgangen');
         });
     }
 

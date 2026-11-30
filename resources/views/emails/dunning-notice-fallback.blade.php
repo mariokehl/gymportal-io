@@ -8,16 +8,16 @@
     </h1>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Liebe/r {{ $member->first_name }},
+        Hallo {{ $member->first_name }},
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
         @if ($level === 1)
-            sicher ist es Ihnen entgangen: F&uuml;r Ihre Mitgliedschaft bei <strong>{{ $gym->name }}</strong> ist noch ein Betrag offen.
+            sicher ist es dir entgangen: F&uuml;r deine Mitgliedschaft bei <strong>{{ $gym->name }}</strong> ist noch ein Betrag offen.
         @elseif ($level === 2)
             trotz unserer Zahlungserinnerung konnten wir bisher keinen Zahlungseingang feststellen. Wir mahnen den offenen Betrag hiermit an.
         @else
-            leider ist der offene Betrag trotz Erinnerung und Mahnung weiterhin nicht ausgeglichen. Wir fordern Sie hiermit letztmalig zur Zahlung auf.
+            leider ist der offene Betrag trotz Erinnerung und Mahnung weiterhin nicht ausgeglichen. Wir fordern dich hiermit letztmalig zur Zahlung auf.
         @endif
     </p>
 
@@ -62,10 +62,10 @@
     @if (! empty($dunningData['[Zahlungsfrist]']))
         <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
             @if ($level === 1)
-                Wir bitten Sie, den Betrag bis zum <strong>{{ $dunningData['[Zahlungsfrist]'] }}</strong> auszugleichen.
-                Falls sich die Zahlung bereits &uuml;berschnitten hat, betrachten Sie diese E-Mail bitte als gegenstandslos.
+                Bitte gleiche den Betrag bis zum <strong>{{ $dunningData['[Zahlungsfrist]'] }}</strong> aus.
+                Falls sich die Zahlung bereits &uuml;berschnitten hat, betrachte diese E-Mail bitte als gegenstandslos.
             @else
-                Bitte begleichen Sie den Gesamtbetrag bis zum <strong>{{ $dunningData['[Zahlungsfrist]'] }}</strong>.
+                Bitte begleiche den Gesamtbetrag bis zum <strong>{{ $dunningData['[Zahlungsfrist]'] }}</strong>.
             @endif
         </p>
     @endif
@@ -76,7 +76,7 @@
                 <td style="padding: 15px 20px; background-color: #fffff0; border: 1px solid #fefcbf; border-radius: 5px;">
                     <p style="margin: 0; color: #975a16; font-size: 14px;">
                         Geht bis dahin keine Zahlung ein, m&uuml;ssen wir die Forderung an unseren Inkassopartner
-                        &uuml;bergeben. Dadurch entstehen weitere Kosten, die Sie zu tragen haben.
+                        &uuml;bergeben. Dadurch entstehen weitere Kosten, die du tragen musst.
                     </p>
                 </td>
             </tr>
@@ -84,21 +84,21 @@
     @endif
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Ihre Zahlungsdaten k&ouml;nnen Sie jederzeit in Ihrem Mitgliederbereich pr&uuml;fen:<br>
+        Deine Zahlungsdaten kannst du jederzeit in deinem Mitgliederbereich pr&uuml;fen:<br>
         <strong><a href="{{ $dunningData['[Mitgliederbereich-Link]'] ?? '' }}">&rarr; Zum Mitgliederbereich</a></strong>
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
         @if ($level === 3)
-            Falls Sie die Forderung f&uuml;r unberechtigt halten oder eine Zahlungsvereinbarung treffen m&ouml;chten,
-            melden Sie sich bitte umgehend unter <strong>{{ $gym->phone }}</strong>.
+            Falls du die Forderung f&uuml;r unberechtigt h&auml;ltst oder eine Zahlungsvereinbarung treffen m&ouml;chtest,
+            melde dich bitte umgehend unter <strong>{{ $gym->phone }}</strong>.
         @else
-            Bei Fragen erreichen Sie uns unter <strong>{{ $gym->phone }}</strong>.
+            Bei Fragen erreichst du uns unter <strong>{{ $gym->phone }}</strong>.
         @endif
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
         Sportliche Gr&uuml;&szlig;e<br>
-        Ihr {{ $gym->name }} Team
+        Dein {{ $gym->name }} Team
     </p>
 @endsection
