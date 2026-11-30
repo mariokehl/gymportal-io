@@ -731,7 +731,7 @@ class Member extends Authenticatable
      */
     public function canReceiveEmails(): bool
     {
-        return $this->email !== null
+        return filled($this->email)
             && ! self::isSyntheticEmail($this->email);
     }
 

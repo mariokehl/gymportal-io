@@ -108,6 +108,7 @@ class InkassoControllerTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->component('Finances/Inkasso/Index')
                 ->has('readyMembers', 1)
+                ->has('undeliverableMembers', 0)
                 ->has('statistics')
             );
     }

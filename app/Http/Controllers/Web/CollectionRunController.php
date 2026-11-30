@@ -44,6 +44,7 @@ class CollectionRunController extends Controller
         return Inertia::render('Finances/Inkasso/Index', [
             'runs' => $runs,
             'readyMembers' => $this->readyRows($gym),
+            'undeliverableMembers' => $this->undeliverableRows($gym),
             'statistics' => $this->collectionService->statistics($gym),
             'settings' => $gym->getInkassoSettingsForDisplay(),
         ]);
@@ -159,6 +160,27 @@ class CollectionRunController extends Controller
                 'claims' => $row['claims'],
                 'open_amount' => $row['open_amount'],
                 'block' => $row['block'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Members whose next dunning level is due but cannot be mailed, shaped for
+     * the frontend.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function undeliverableRows(Gym $gym): array
+    {
+        return collect($this->dunningService->undeliverableMembers($gym))
+            ->map(fn (array $row) => [
+                'id' => $row['member']->id,
+                'first_name' => $row['member']->first_name,
+                'last_name' => $row['member']->last_name,
+                'member_number' => $row['member']->member_number,
+                'level' => $row['level'],
+                'open_amount' => $row['open_amount'],
             ])
             ->values()
             ->all();

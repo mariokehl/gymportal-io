@@ -42,16 +42,32 @@ class DunningService
      * later arrear starts over at the reminder instead of continuing at the
      * level reached back then.
      *
-     * @return array{escalated: int, skipped: int, reset: int, notices: array<int, DunningNotice>}
+     * Members without a deliverable email address are not escalated: a notice
+     * they never receive must neither raise the level nor book a fee. They are
+     * reported instead, so the gym can dun them by post or add an address.
+     *
+     * @return array{escalated: int, skipped: int, reset: int, undeliverable: int, notices: array<int, DunningNotice>}
      */
     public function processGym(Gym $gym, bool $dryRun = false): array
     {
         $reset = $this->resetSettledMembers($gym, $dryRun);
         $escalated = 0;
         $skipped = 0;
+        $undeliverable = 0;
         $notices = [];
 
         foreach ($this->membersWithOverduePayments($gym) as $member) {
+            if ($this->dueLevel($member, $gym) !== null && ! $member->canReceiveEmails()) {
+                $undeliverable++;
+
+                Log::info('Dunning level due but notice not deliverable', [
+                    'member_id' => $member->id,
+                    'gym_id' => $gym->id,
+                ]);
+
+                continue;
+            }
+
             $notice = $this->escalate($member, $gym, $dryRun);
 
             if ($notice) {
@@ -62,13 +78,51 @@ class DunningService
             }
         }
 
-        return ['escalated' => $escalated, 'skipped' => $skipped, 'reset' => $reset, 'notices' => $notices];
+        return [
+            'escalated' => $escalated,
+            'skipped' => $skipped,
+            'reset' => $reset,
+            'undeliverable' => $undeliverable,
+            'notices' => $notices,
+        ];
+    }
+
+    /**
+     * Members whose next dunning level is due but who cannot be notified
+     * because no deliverable email address is stored.
+     *
+     * @return array<int, array{member: Member, level: int, open_amount: float}>
+     */
+    public function undeliverableMembers(Gym $gym): array
+    {
+        $rows = [];
+
+        foreach ($this->membersWithOverduePayments($gym) as $member) {
+            if ($member->canReceiveEmails()) {
+                continue;
+            }
+
+            $level = $this->dueLevel($member, $gym);
+
+            if ($level === null) {
+                continue;
+            }
+
+            $rows[] = [
+                'member' => $member,
+                'level' => $level,
+                'open_amount' => round((float) $member->payments->sum('amount'), 2),
+            ];
+        }
+
+        return $rows;
     }
 
     /**
      * Reset the dunning state of members that reached a level but no longer
-     * owe anything, e.g. because the payment arrived or was settled manually. Members in collection keep their state; the collection case
-     * decides about it.
+     * owe anything, e.g. because the payment arrived or was settled manually.
+     * Members in collection keep their state; the collection case decides
+     * about it.
      */
     public function resetSettledMembers(Gym $gym, bool $dryRun = false): int
     {
@@ -112,20 +166,15 @@ class DunningService
     }
 
     /**
-     * Move a member to the next dunning level if the configured waiting time
-     * has elapsed. Returns null when nothing was due.
+     * The dunning level the member would reach now, or null when no level is
+     * due: the waiting time has not elapsed, the last automatic level was
+     * reached, nothing is overdue or the member is in collection.
      *
      * While a member is in collection the dunning level must not change, which
      * mirrors the rule shown in the prototype.
      */
-    public function escalate(Member $member, ?Gym $gym = null, bool $dryRun = false): ?DunningNotice
+    public function dueLevel(Member $member, Gym $gym): ?int
     {
-        $gym ??= $member->gym;
-
-        if (! $gym) {
-            return null;
-        }
-
         if ($this->isInCollection($member)) {
             return null;
         }
@@ -139,13 +188,33 @@ class DunningService
         $nextLevel = $currentLevel + 1;
         $oldestOverdue = $this->oldestOverduePayment($member);
 
-        if (! $oldestOverdue) {
+        if (! $oldestOverdue || ! $this->isLevelDue($member, $gym, $nextLevel, $oldestOverdue)) {
             return null;
         }
 
-        if (! $this->isLevelDue($member, $gym, $nextLevel, $oldestOverdue)) {
+        return $nextLevel;
+    }
+
+    /**
+     * Move a member to the next dunning level if the configured waiting time
+     * has elapsed. Returns null when nothing was due or the member cannot be
+     * notified by email.
+     */
+    public function escalate(Member $member, ?Gym $gym = null, bool $dryRun = false): ?DunningNotice
+    {
+        $gym ??= $member->gym;
+
+        if (! $gym) {
             return null;
         }
+
+        $nextLevel = $this->dueLevel($member, $gym);
+
+        if ($nextLevel === null || ! $member->canReceiveEmails()) {
+            return null;
+        }
+
+        $oldestOverdue = $this->oldestOverduePayment($member);
 
         if ($dryRun) {
             return new DunningNotice([

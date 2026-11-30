@@ -37,6 +37,7 @@ class MemberCollectionController extends Controller
             'cases' => $cases,
             'dunning_notices' => $member->dunningNotices()->get(),
             'current_level' => $member->current_dunning_level,
+            'email_deliverable' => $member->canReceiveEmails(),
             'settings' => $member->gym->getInkassoSettingsForDisplay(),
         ]);
     }
