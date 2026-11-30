@@ -37,6 +37,14 @@ class AgentReadController extends AgentController
             'api' => 'gymportal-agent-api',
             'version' => self::VERSION,
             'gym' => ['id' => $gym->id, 'name' => $gym->name, 'slug' => $gym->slug],
+            // Until when the gym keeps access (trial or subscription), so an automation can warn the owner
+            // before the API answers gym_without_access. Same rule as Gym::canAccessPremiumFeatures().
+            'access' => [
+                'in_trial' => $gym->isInTrial(),
+                'trial_ends_at' => optional($gym->trial_ends_at)->toIso8601String(),
+                'subscription_active' => $gym->hasActiveSubscription(),
+                'subscription_ends_at' => optional($gym->subscription_ends_at)->toIso8601String(),
+            ],
             'client' => [
                 'name' => $client->name,
                 'purpose' => $client->purpose,

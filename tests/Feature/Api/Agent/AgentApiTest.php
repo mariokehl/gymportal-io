@@ -212,6 +212,29 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function health_says_until_when_the_gym_has_access(): void
+    {
+        $trialEnd = now()->addDays(10)->startOfSecond();
+        $this->gym->update(['subscription_status' => 'inactive', 'subscription_ends_at' => null, 'trial_ends_at' => $trialEnd]);
+
+        $this->agent()->getJson($this->url('health'))
+            ->assertOk()
+            ->assertJsonPath('data.access.in_trial', true)
+            ->assertJsonPath('data.access.trial_ends_at', $trialEnd->toIso8601String())
+            ->assertJsonPath('data.access.subscription_active', false)
+            ->assertJsonPath('data.access.subscription_ends_at', null);
+
+        $subscriptionEnd = now()->addMonth()->startOfSecond();
+        $this->gym->update(['subscription_status' => 'active', 'subscription_ends_at' => $subscriptionEnd, 'trial_ends_at' => now()->subDay()]);
+
+        $this->agent()->getJson($this->url('health'))
+            ->assertOk()
+            ->assertJsonPath('data.access.in_trial', false)
+            ->assertJsonPath('data.access.subscription_active', true)
+            ->assertJsonPath('data.access.subscription_ends_at', $subscriptionEnd->toIso8601String());
+    }
+
+    #[Test]
     public function lookup_finds_a_member_by_email_number_and_phone(): void
     {
         $this->agent()->getJson($this->url('members/lookup?email=MIA@example.org'))
