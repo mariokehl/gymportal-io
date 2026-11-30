@@ -308,23 +308,34 @@ class DunningServiceTest extends TestCase
         $this->assertSame([], $this->service->readyForCollection($gym));
     }
 
-    public function test_failed_and_expired_payments_are_dunned(): void
+    public function test_failed_payments_are_dunned(): void
     {
         $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $this->overduePayment($member, daysOverdue: 10)->update([
+            'status' => 'failed',
+            'mollie_payment_id' => 'tr_failed',
+            'mollie_status' => 'failed',
+        ]);
 
-        foreach (['failed', 'expired'] as $status) {
-            $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
-            $this->overduePayment($member, daysOverdue: 10)->update([
-                'status' => $status,
-                'mollie_payment_id' => 'tr_'.$status,
-                'mollie_status' => $status,
-            ]);
+        $notice = $this->service->escalate($member->fresh(), $gym);
 
-            $notice = $this->service->escalate($member->fresh(), $gym);
+        $this->assertNotNull($notice);
+        $this->assertSame(DunningNotice::LEVEL_REMINDER, $notice->level);
+    }
 
-            $this->assertNotNull($notice, "A {$status} payment must be dunned.");
-            $this->assertSame(DunningNotice::LEVEL_REMINDER, $notice->level);
-        }
+    public function test_expired_payments_are_not_dunned(): void
+    {
+        $gym = $this->gym();
+        $member = Member::factory()->create(['gym_id' => $gym->id, 'status' => 'active']);
+        $this->overduePayment($member, daysOverdue: 30)->update([
+            'status' => 'expired',
+            'mollie_payment_id' => 'tr_expired',
+            'mollie_status' => 'expired',
+        ]);
+
+        $this->assertNull($this->service->escalate($member->fresh(), $gym));
+        $this->assertCount(0, $this->service->membersWithOverduePayments($gym));
     }
 
     public function test_a_payment_mollie_is_still_processing_is_not_dunned(): void

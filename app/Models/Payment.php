@@ -11,7 +11,7 @@ class Payment extends Model
     use HasFactory;
 
     /** Local statuses of a payment whose amount is still owed. */
-    public const DUNNABLE_STATUSES = ['pending', 'failed', 'expired'];
+    public const DUNNABLE_STATUSES = ['pending', 'failed'];
 
     /** Mollie statuses of a transaction that is still being processed. */
     public const MOLLIE_PROCESSING_STATUSES = ['open', 'pending'];
@@ -260,8 +260,9 @@ class Payment extends Model
      * Overdue claims the member still owes and that the dunning process and
      * the collection handover act on.
      *
-     * Besides open payments this covers payments Mollie reported as failed or
-     * expired: nothing replaces them, so the money is still outstanding. A
+     * Besides open payments this covers payments Mollie reported as failed:
+     * nothing replaces them, so the money is still outstanding. Expired
+     * payments are not dunned. A
      * transaction Mollie is still processing (e.g. a SEPA direct debit before
      * settlement) is left out, since it may well be paid in a few days.
      */
