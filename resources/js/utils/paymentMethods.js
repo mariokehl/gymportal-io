@@ -1,6 +1,8 @@
 // Helpers for displaying a member's payment methods (type checks, Mollie link
 // state, status badges). Kept free of components so they can be unit tested.
 
+import { cleanIban } from '@/utils/iban'
+
 export const isSepaType = type =>
   type === 'sepa_direct_debit' || type === 'mollie_directdebit'
 
@@ -32,6 +34,17 @@ export const canSyncMollieMandate = paymentMethod =>
 // the account data whenever Mollie knows this payment method at all.
 export const hasMollieIds = paymentMethod =>
   Boolean(paymentMethod?.mollie_customer_id || paymentMethod?.mollie_mandate_id)
+
+// The IBAN to send when saving an edited payment method. An IBAN revealed from
+// Mollie and left untouched must not be stored locally: a local value marks a
+// correction that still has to be transferred to Mollie (canSyncMollieMandate).
+export const ibanToSubmit = (formIban, revealedMollieIban) => {
+  if (revealedMollieIban && cleanIban(formIban) === cleanIban(revealedMollieIban)) {
+    return null
+  }
+
+  return formIban
+}
 
 const STATUS_CLASSES = {
   active: 'bg-success-soft text-success-strong',

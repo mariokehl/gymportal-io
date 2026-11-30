@@ -9,6 +9,7 @@ use App\Services\MollieService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class PaymentMethodController extends Controller
 {
@@ -217,12 +218,66 @@ class PaymentMethodController extends Controller
      *
      * Loaded lazily by the payments tab: Mollie keeps the account data once a
      * mandate is issued, so the local copy may be empty or outdated. Only the
-     * masked number is returned, the full IBAN never reaches the browser.
+     * masked number is returned, the full IBAN never reaches the browser here.
      */
     public function mollieIban(Member $member, PaymentMethod $paymentMethod): JsonResponse
     {
         $this->authorize('view', $paymentMethod);
 
+        return $this->fetchMollieIban(
+            $member,
+            $paymentMethod,
+            fn (MollieService $mollie) => $mollie->getMaskedMandateIban(
+                $member->gym,
+                $paymentMethod->mollie_customer_id,
+                $paymentMethod->mollie_mandate_id
+            ),
+            fn (string $maskedIban) => response()->json(['masked_iban' => $maskedIban])
+        );
+    }
+
+    /**
+     * Returns the full IBAN Mollie holds for a direct debit mandate.
+     *
+     * Requested only when an operator explicitly reveals the IBAN in the edit
+     * dialog, so it can be checked or corrected. Restricted to users who may
+     * edit the payment method, never cached, and every reveal is logged
+     * (without the IBAN itself).
+     */
+    public function revealMollieIban(Request $request, Member $member, PaymentMethod $paymentMethod): JsonResponse
+    {
+        $this->authorize('update', $paymentMethod);
+
+        return $this->fetchMollieIban(
+            $member,
+            $paymentMethod,
+            fn (MollieService $mollie) => $mollie->getMandateIban(
+                $member->gym,
+                $paymentMethod->mollie_customer_id,
+                $paymentMethod->mollie_mandate_id
+            ),
+            function (string $iban) use ($request, $member, $paymentMethod) {
+                Log::info('Mollie IBAN revealed', [
+                    'user_id' => $request->user()->id,
+                    'gym_id' => $member->gym_id,
+                    'payment_method_id' => $paymentMethod->id,
+                ]);
+
+                return response()
+                    ->json(['iban' => $iban])
+                    ->header('Cache-Control', 'no-store, private');
+            }
+        );
+    }
+
+    /**
+     * Shared lookup of the account data Mollie holds for a linked direct debit.
+     *
+     * @param  callable(MollieService): ?string  $lookup
+     * @param  callable(string): JsonResponse  $respond
+     */
+    private function fetchMollieIban(Member $member, PaymentMethod $paymentMethod, callable $lookup, callable $respond): JsonResponse
+    {
         if (
             $paymentMethod->type !== 'mollie_directdebit'
             || blank($paymentMethod->mollie_customer_id)
@@ -234,11 +289,7 @@ class PaymentMethodController extends Controller
         }
 
         try {
-            $maskedIban = app(MollieService::class)->getMaskedMandateIban(
-                $member->gym,
-                $paymentMethod->mollie_customer_id,
-                $paymentMethod->mollie_mandate_id
-            );
+            $iban = $lookup(app(MollieService::class));
         } catch (\Throwable $e) {
             report($e);
 
@@ -247,13 +298,13 @@ class PaymentMethodController extends Controller
             ], 502);
         }
 
-        if ($maskedIban === null) {
+        if ($iban === null) {
             return response()->json([
                 'message' => 'Bei Mollie ist für dieses Mandat keine IBAN hinterlegt.',
             ], 404);
         }
 
-        return response()->json(['masked_iban' => $maskedIban]);
+        return $respond($iban);
     }
 
     /**

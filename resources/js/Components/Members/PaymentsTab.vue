@@ -206,7 +206,18 @@
                   </div>
                   <div>
                     <label class="block text-sm font-medium text-ink-secondary mb-2">IBAN</label>
+                    <!-- Mollie holds the account data and the local copy is empty:
+                         show it masked, the full IBAN is only fetched on request. -->
+                    <MollieIbanField
+                      v-if="editingMollieIban"
+                      v-model="paymentMethodForm.iban"
+                      :member-id="member.id"
+                      :payment-method="editingPaymentMethod"
+                      @revealed="(iban) => (revealedMollieIban = iban)"
+                      @validation-change="(validation) => handleIbanValidation(validation, 'editPaymentMethod')"
+                    />
                     <IbanInput
+                      v-else
                       v-model="paymentMethodForm.iban"
                       placeholder="DE89 3704 0044 0532 0130 00"
                       @validation-change="(validation) => handleIbanValidation(validation, 'editPaymentMethod')"
@@ -765,11 +776,12 @@ import { useInertiaPayments } from '@/composables/useInertiaPayments'
 import PaymentsTable from '@/Components/PaymentsTable.vue'
 import IbanInput from '@/Components/IbanInput.vue'
 import PaymentMethodCard from '@/Components/Members/PaymentMethodCard.vue'
+import MollieIbanField from '@/Components/Members/MollieIbanField.vue'
 import {
   CreditCard, Plus, Wallet, Download, PlayCircle, AlertTriangle, Info
 } from '@lucide/vue'
 import { formatDateForInput } from '@/utils/formatters'
-import { isBankTransferType, isCreditCardType, isSepaType } from '@/utils/paymentMethods'
+import { ibanToSubmit, isBankTransferType, isCreditCardType, isMollieManaged, isSepaType } from '@/utils/paymentMethods'
 import { sortByScheduledDate } from '@/utils/payments'
 
 const props = defineProps({
@@ -1157,7 +1169,22 @@ const deletePaymentMethod = (paymentMethod) => {
   })
 }
 
+// The payment method being edited and, for a Mollie-managed direct debit, the
+// IBAN revealed from Mollie. Kept outside the form so they are not submitted.
+const editingPaymentMethod = ref(null)
+const revealedMollieIban = ref(null)
+
+// Decided once on opening, so the field does not switch to a plain input
+// while the operator edits the IBAN revealed from Mollie.
+const editingMollieIban = ref(false)
+
 const openEditPaymentMethod = (paymentMethod) => {
+  editingPaymentMethod.value = paymentMethod
+  revealedMollieIban.value = null
+  editingMollieIban.value = paymentMethod.type === 'mollie_directdebit' &&
+    isMollieManaged(paymentMethod) &&
+    !paymentMethod.iban
+
   paymentMethodForm.id = paymentMethod.id
   paymentMethodForm.type = paymentMethod.type
   paymentMethodForm.type_text = paymentMethod.type_text
@@ -1191,10 +1218,16 @@ const openEditPaymentMethod = (paymentMethod) => {
 const closeEditPaymentMethod = () => {
   showEditPaymentMethodModal.value = false
   paymentMethodForm.reset()
+  editingPaymentMethod.value = null
+  revealedMollieIban.value = null
+  editingMollieIban.value = false
 }
 
 const updatePaymentMethod = () => {
-  paymentMethodForm.put(route('members.payment-methods.update', {
+  paymentMethodForm.transform((data) => ({
+    ...data,
+    iban: ibanToSubmit(data.iban, revealedMollieIban.value)
+  })).put(route('members.payment-methods.update', {
     member: props.member.id,
     paymentMethod: paymentMethodForm.id
   }), {

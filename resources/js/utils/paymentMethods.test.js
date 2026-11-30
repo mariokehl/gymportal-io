@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   canSyncMollieMandate, getPaymentMethodIconClass, getPaymentMethodStatusClass,
   getPaymentMethodStatusText, getSepaMandateStatusClass, getSepaMandateStatusText,
-  hasMollieIds, isBankTransferType, isCreditCardType, isMollieLinkBroken,
+  hasMollieIds, ibanToSubmit, isBankTransferType, isCreditCardType, isMollieLinkBroken,
   isMollieManaged, isSepaType
 } from '@/utils/paymentMethods'
 
@@ -67,5 +67,21 @@ describe('status labels', () => {
     expect(getSepaMandateStatusText('pending')).toBe('Unterschrift ausstehend')
     expect(getSepaMandateStatusClass('revoked')).toBe('bg-danger-soft text-danger-strong')
     expect(getPaymentMethodIconClass('mollie_paypal')).toBe('bg-fill text-ink-secondary')
+  })
+})
+
+describe('ibanToSubmit', () => {
+  it('drops an IBAN revealed from Mollie that was left unchanged', () => {
+    expect(ibanToSubmit('DE89370400440532013000', 'DE89370400440532013000')).toBeNull()
+    expect(ibanToSubmit('de89 3704 0044 0532 0130 00', 'DE89370400440532013000')).toBeNull()
+  })
+
+  it('keeps a corrected IBAN so it can be transferred to Mollie', () => {
+    expect(ibanToSubmit('DE02120300000000202051', 'DE89370400440532013000')).toBe('DE02120300000000202051')
+  })
+
+  it('keeps the IBAN as it is when nothing was revealed', () => {
+    expect(ibanToSubmit('DE89370400440532013000', null)).toBe('DE89370400440532013000')
+    expect(ibanToSubmit('', null)).toBe('')
   })
 })
