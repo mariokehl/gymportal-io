@@ -34,7 +34,9 @@ class ProcessDunning extends Command
     {
         $dryRun = (bool) $this->option('dry-run');
 
-        $gyms = Gym::query()
+        // Gyms without an active trial or subscription send no dunning mails,
+        // the same way the payment run skips them.
+        $gyms = Gym::withActiveAccess()
             ->when($this->option('gym-id'), fn ($query, $gymId) => $query->where('id', $gymId))
             ->get();
 
