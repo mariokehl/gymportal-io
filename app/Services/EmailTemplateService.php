@@ -247,6 +247,82 @@ class EmailTemplateService
                     Ihr [Fitnessstudio-Name] Team</p>
                 ',
             ],
+            'dunning_level_1' => [
+                'name' => 'Zahlungserinnerung',
+                'subject' => 'Zahlungserinnerung - [Fitnessstudio-Name]',
+                'body' => '
+                    <p>Hallo [Vorname],</p>
+
+                    <p>sicher ist es dir entgangen: Für deine Mitgliedschaft bei <strong>[Fitnessstudio-Name]</strong> ist noch ein Betrag offen.</p>
+
+                    <ul>
+                        <li><strong>Offener Betrag:</strong> [Offener-Betrag] EUR</li>
+                        <li><strong>Fällig seit:</strong> [Faelligkeitsdatum]</li>
+                    </ul>
+
+                    <p>Bitte gleiche den Betrag bis zum <strong>[Zahlungsfrist]</strong> aus. Falls sich die Zahlung bereits überschnitten hat, betrachte diese E-Mail bitte als gegenstandslos.</p>
+
+                    <p>Deine Zahlungsdaten kannst du jederzeit in deinem Mitgliederbereich prüfen:<br>
+                    <strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
+
+                    <p>Bei Fragen erreichst du uns unter <strong>[Telefon]</strong>.</p>
+
+                    <p>Sportliche Grüße<br>
+                    Dein [Fitnessstudio-Name] Team</p>
+                ',
+            ],
+            'dunning_level_2' => [
+                'name' => '1. Mahnung',
+                'subject' => '1. Mahnung - [Fitnessstudio-Name]',
+                'body' => '
+                    <p>Hallo [Vorname],</p>
+
+                    <p>trotz unserer Zahlungserinnerung konnten wir bisher keinen Zahlungseingang feststellen. Wir mahnen den offenen Betrag hiermit an.</p>
+
+                    <ul>
+                        <li><strong>Offener Betrag:</strong> [Offener-Betrag] EUR</li>
+                        <li><strong>Mahngebühr:</strong> [Mahngebuehr] EUR</li>
+                        <li><strong>Gesamtbetrag:</strong> [Gesamtbetrag] EUR</li>
+                        <li><strong>Fällig seit:</strong> [Faelligkeitsdatum]</li>
+                    </ul>
+
+                    <p>Bitte begleiche den Gesamtbetrag bis zum <strong>[Zahlungsfrist]</strong>.</p>
+
+                    <p><strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
+
+                    <p>Wenn du Fragen zu dieser Mahnung hast oder eine Ratenzahlung wünschst, sprich uns bitte an: <strong>[Telefon]</strong>.</p>
+
+                    <p>Sportliche Grüße<br>
+                    Dein [Fitnessstudio-Name] Team</p>
+                ',
+            ],
+            'dunning_level_3' => [
+                'name' => '2. Mahnung',
+                'subject' => '2. Mahnung - letzte Aufforderung - [Fitnessstudio-Name]',
+                'body' => '
+                    <p>Hallo [Vorname],</p>
+
+                    <p>leider ist der offene Betrag trotz Erinnerung und Mahnung weiterhin nicht ausgeglichen. Wir fordern dich hiermit letztmalig zur Zahlung auf.</p>
+
+                    <ul>
+                        <li><strong>Offener Betrag:</strong> [Offener-Betrag] EUR</li>
+                        <li><strong>Mahngebühr:</strong> [Mahngebuehr] EUR</li>
+                        <li><strong>Gesamtbetrag:</strong> [Gesamtbetrag] EUR</li>
+                        <li><strong>Fällig seit:</strong> [Faelligkeitsdatum]</li>
+                    </ul>
+
+                    <p><strong>Bitte zahle den Gesamtbetrag bis zum [Zahlungsfrist].</strong></p>
+
+                    <p>Geht bis dahin keine Zahlung ein, müssen wir die Forderung an unseren Inkassopartner übergeben. Dadurch entstehen weitere Kosten, die du tragen musst.</p>
+
+                    <p><strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
+
+                    <p>Falls du die Forderung für unberechtigt hältst oder eine Zahlungsvereinbarung treffen möchtest, melde dich bitte umgehend unter <strong>[Telefon]</strong>.</p>
+
+                    <p>Sportliche Grüße<br>
+                    Dein [Fitnessstudio-Name] Team</p>
+                ',
+            ],
             'login_code' => [
                 'name' => 'Anmeldecode',
                 'subject' => 'Ihr Anmeldecode für [Fitnessstudio-Name]',

@@ -10,6 +10,15 @@ class Payment extends Model
 {
     use HasFactory;
 
+    /** Local statuses of a payment whose amount is still owed. */
+    public const DUNNABLE_STATUSES = ['pending', 'failed'];
+
+    /** Mollie statuses of a transaction that is still being processed. */
+    public const MOLLIE_PROCESSING_STATUSES = ['open', 'pending'];
+
+    /** Payment methods the dunning process never acts on. */
+    public const NON_DUNNABLE_METHODS = ['cash'];
+
     protected $fillable = [
         'gym_id',
         'membership_id',
@@ -188,6 +197,7 @@ class Payment extends Model
             'mollie_banktransfer' => 'Mollie: SEPA-Überweisung',
             'mollie_paymentlink' => 'Mollie: Zahlungslink',
             'credit' => 'Guthaben',
+            'dunning_fee' => 'Mahngebühr',
         ][$this->payment_method] ?? $this->payment_method;
     }
 
@@ -247,6 +257,58 @@ class Payment extends Model
     {
         return $query->where('status', 'pending')
             ->where('due_date', '<', now());
+    }
+
+    /**
+     * Overdue claims the member still owes and the dunning process covers.
+     *
+     * Besides open payments this covers payments Mollie reported as failed:
+     * nothing replaces them, so the money is still outstanding. Expired
+     * payments and cash payments are not dunned.
+     */
+    public function scopeOutstanding($query)
+    {
+        return $query->whereIn('status', self::DUNNABLE_STATUSES)
+            ->where('due_date', '<', now())
+            ->where(function ($q) {
+                $q->whereNull('payment_method')
+                    ->orWhereNotIn('payment_method', self::NON_DUNNABLE_METHODS);
+            });
+    }
+
+    /**
+     * Outstanding claims that the dunning process and the collection handover
+     * act on right now.
+     *
+     * A transaction Mollie is still processing (e.g. a SEPA direct debit
+     * before settlement) is left out, since it may well be paid in a few days.
+     */
+    public function scopeDunnable($query)
+    {
+        return $query->outstanding()
+            ->where(function ($q) {
+                $q->whereNull('mollie_payment_id')
+                    ->orWhereNull('mollie_status')
+                    ->orWhereNotIn('mollie_status', self::MOLLIE_PROCESSING_STATUSES);
+            });
+    }
+
+    /**
+     * The date a claim actually became overdue: the later one of the due date
+     * and the execution date. A payment executed after its due date only starts
+     * running from the execution, while an early or missing execution date
+     * leaves the due date in charge.
+     */
+    public function getOverdueSinceAttribute(): ?Carbon
+    {
+        $dueDate = $this->due_date ? Carbon::parse($this->due_date) : null;
+        $executionDate = $this->execution_date ? Carbon::parse($this->execution_date) : null;
+
+        if (! $dueDate) {
+            return $executionDate;
+        }
+
+        return $executionDate && $executionDate->greaterThan($dueDate) ? $executionDate : $dueDate;
     }
 
     /**

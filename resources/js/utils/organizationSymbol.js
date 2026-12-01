@@ -66,3 +66,17 @@ export function symbolTileStyle(organization) {
         color: '#ffffff',
     }
 }
+
+/**
+ * Find the organisation a gym id belongs to among the organisations the user
+ * can access. Returns null for unknown ids, so callers never render a gym the
+ * user has no access to. Ids are compared as strings because notification
+ * payloads may store them either way.
+ */
+export function findOrganization(organizations, gymId) {
+    if (gymId === null || gymId === undefined || gymId === '') {
+        return null
+    }
+
+    return (organizations ?? []).find((organization) => String(organization.id) === String(gymId)) ?? null
+}

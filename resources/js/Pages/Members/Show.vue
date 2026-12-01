@@ -193,6 +193,11 @@
             class="ml-0.5 text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
             :class="active ? 'bg-surface/25 text-white' : 'bg-success-soft text-success'"
           >{{ activeAccessCount }}</span>
+          <span
+            v-if="tab.id === 'inkasso' && inkassoCaseCount > 0"
+            class="ml-0.5 text-xs font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
+            :class="active ? 'bg-surface/25 text-white' : 'bg-warning-soft text-warning-strong'"
+          >{{ inkassoCaseCount }}</span>
         </template>
       </TabRail>
 
@@ -266,6 +271,11 @@
         <CheckinsTab :member="member" :check-ins-total="checkInsTotal" />
       </div>
 
+      <!-- Inkasso Tab (own component; rendered directly on the gray canvas) -->
+      <div v-if="!editMode && canManageInkasso" v-show="activeTab === 'inkasso'">
+        <InkassoTab :member="member" @case-count="inkassoCaseCount = $event" />
+      </div>
+
       <!-- Status History Tab (rendered directly on the gray canvas; only the cards are white) -->
       <div v-if="!editMode" v-show="activeTab === 'history'">
         <StatusHistory :member="member" />
@@ -305,7 +315,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { Link, router } from '@inertiajs/vue3'
+import { Link, router, usePage } from '@inertiajs/vue3'
 import { useInertiaPayments } from '@/composables/useInertiaPayments'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import AppShell from '@/Layouts/AppShell.vue'
@@ -317,6 +327,7 @@ import MemberPersonalDataTab from '@/Components/Members/MemberPersonalDataTab.vu
 import MemberHeaderCard from '@/Components/Members/MemberHeaderCard.vue'
 import AccessTab from '@/Components/Members/AccessTab.vue'
 import CheckinsTab from '@/Components/Members/CheckinsTab.vue'
+import InkassoTab from '@/Components/Members/InkassoTab.vue'
 import MemberAvatar from '@/Components/MemberAvatar.vue'
 import TabRail from '@/Components/TabRail.vue'
 import PauseMembershipModal from '@/Components/Members/PauseMembershipModal.vue'
@@ -327,7 +338,7 @@ import { useMembershipActions } from '@/composables/useMembershipActions'
 import { useMemberTabBadges } from '@/composables/useMemberTabBadges'
 import {
   User, FileText, Clock, CreditCard,
-  ArrowLeft, AlertCircle, History, Key, FolderOpen,
+  ArrowLeft, AlertCircle, History, Key, FolderOpen, Scale,
   MoreVertical
 } from '@lucide/vue'
 import { getStatusText, getStatusColor } from '@/utils/memberStatus'
@@ -453,6 +464,12 @@ const activeTab = ref('personal')
 const documentCount = ref(0)
 const memberDocumentsTab = ref(null)
 const paymentsTab = ref(null)
+// Number of collection cases, reported by the Inkasso tab for its badge.
+const inkassoCaseCount = ref(0)
+// Collection cases carry financial data and are limited to owners and admins
+// (see CollectionCasePolicy), so the tab is hidden for everybody else.
+const page = usePage()
+const canManageInkasso = computed(() => [1, 2].includes(page.props.auth?.user?.role_id))
 
 // Credit top-up: switch to the payments tab and open its modal in top-up mode.
 const handleTopup = () => {
@@ -503,6 +520,7 @@ const tabs = computed(() => {
   baseTabs.push(
     { id: 'checkins', name: 'Check-Ins', icon: Clock },
     { id: 'access', name: 'Zugänge', icon: Key },
+    ...(canManageInkasso.value ? [{ id: 'inkasso', name: 'Inkasso', icon: Scale }] : []),
     { id: 'history', name: 'Verlauf', icon: History },
   )
   return baseTabs
@@ -702,6 +720,12 @@ onMounted(() => {
   const urlParams = new URLSearchParams(window.location.search)
   if (urlParams.get('edit') === 'true') {
     enterEditMode()
+  }
+
+  // Allow deep links such as ?tab=inkasso coming from the collection run detail.
+  const requestedTab = urlParams.get('tab')
+  if (requestedTab && tabs.value.some(tab => tab.id === requestedTab)) {
+    activeTab.value = requestedTab
   }
 
   scrollContainer = findScrollParent(pageRoot.value)

@@ -56,10 +56,15 @@
           v-if="isOwnerOrAdmin"
           :icon="DollarSign"
           label="Finanzen"
-          :active="isCurrent('finances.index')"
+          :active="isCurrent('finances.*')"
+          :current="isCurrent('finances.index')"
           :href="route('finances.index')"
           :disabled="!canAccessPremiumFeatures"
-        />
+        >
+          <template #children>
+            <SidebarSubItem label="Mahn- & Inkassoläufe" :href="route('finances.inkasso.index')" :current="isCurrent('finances.inkasso.*')" />
+          </template>
+        </SidebarItem>
         <SidebarItem
           v-if="isOwnerOrAdmin"
           :icon="Bell"

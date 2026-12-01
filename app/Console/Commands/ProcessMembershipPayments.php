@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Log;
 
 class ProcessMembershipPayments extends Command
 {
+    /** Payment method of the claims booked by the dunning process. */
+    private const DUNNING_FEE_METHOD = 'dunning_fee';
+
     /**
      * The name and signature of the console command.
      *
@@ -161,6 +164,16 @@ class ProcessMembershipPayments extends Command
                 $q->where('amount', 0)
                     ->orWhereNull('payment_method')
                     ->orWhereNotIn('payment_method', ['mollie_paymentlink', ...PaymentMethod::MANUAL_TYPES]);
+            })
+            // Dunning fees are never collected: the member is in arrears by
+            // definition, so another direct debit would most likely bounce and
+            // it would ignore the payment period granted in the dunning mail.
+            // The fee stays an open claim and travels with the next level or
+            // the handover to the collection partner. Kept as a separate group
+            // so that not even the zero-amount branch above can pick one up.
+            ->where(function ($q) {
+                $q->whereNull('payment_method')
+                    ->orWhere('payment_method', '!=', self::DUNNING_FEE_METHOD);
             })
             ->where(function ($q) {
                 // Zahlung wird verarbeitet wenn:

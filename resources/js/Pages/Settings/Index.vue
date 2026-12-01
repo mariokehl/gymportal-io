@@ -418,6 +418,15 @@
                 </div>
             </div>
 
+            <!-- Debt collection -->
+            <div v-if="activeTab === 'inkasso'" class="space-y-6">
+                <InkassoSettingsWidget
+                    :current-gym="currentGym"
+                    @success="handleSuccess"
+                    @error="handleError"
+                />
+            </div>
+
             <!-- Email Templates -->
             <div v-if="activeTab === 'emails'">
                 <EmailTemplatesWidget :current-gym="currentGym" />
@@ -472,7 +481,7 @@ import { ref, computed, onMounted } from 'vue'
 import { router } from '@inertiajs/vue3'
 import {
     Building2, Users, Plus, Signature, CreditCard,
-    Wallet, DollarSign, FileText, HandCoins, Mail, Smartphone, FileSignature, Ticket
+    Wallet, DollarSign, FileText, HandCoins, Mail, Smartphone, FileSignature, Ticket, Scale
 } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import AppShell from '@/Layouts/AppShell.vue'
@@ -489,6 +498,7 @@ import GuestPortalSettingsWidget from '@/Components/GuestPortalSettingsWidget.vu
 import ContractSettingsWidget from '@/Components/ContractSettingsWidget.vue'
 import PaymentExecutionSettingsWidget from '@/Components/PaymentExecutionSettingsWidget.vue'
 import OrganizationSymbolCard from '@/Components/OrganizationSymbolCard.vue'
+import InkassoSettingsWidget from '@/Components/InkassoSettingsWidget.vue'
 import { useToast } from '@/composables/useToast'
 import { useTabQuery } from '@/composables/useTabQuery'
 
@@ -531,6 +541,7 @@ const tabs = [
     { key: 'gym', label: 'Organisation', icon: Building2 },
     { key: 'team', label: 'Team', icon: Users },
     { key: 'payments', label: 'Zahlungen', icon: CreditCard },
+    { key: 'inkasso', label: 'Inkasso', icon: Scale },
     { key: 'emails', label: 'E-Mail-Vorlagen', icon: Mail },
     { key: 'contracts', label: 'Online-Widget', icon: Signature },
     { key: 'contract_settings', label: 'Verträge', icon: FileSignature },

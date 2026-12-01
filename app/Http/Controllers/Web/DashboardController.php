@@ -74,6 +74,7 @@ class DashboardController extends Controller
                     'title' => $data['title'] ?? 'Benachrichtigung',
                     'message' => $data['message'] ?? '',
                     'type' => $data['type'] ?? 'system',
+                    'gym_id' => $data['gym_id'] ?? null,
                     'created_at' => $notification->created_at->diffForHumans(),
                     'read_at' => $notification->read_at,
                 ];

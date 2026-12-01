@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -148,6 +149,7 @@ class Gym extends Model
         'contract_settings',
         'guest_enabled',
         'guest_settings',
+        'inkasso_settings',
     ];
 
     protected $casts = [
@@ -168,15 +170,19 @@ class Gym extends Model
         'contract_settings' => 'array',
         'guest_enabled' => 'boolean',
         'guest_settings' => 'array',
+        'inkasso_settings' => 'array',
     ];
 
     protected $hidden = [
         'api_key',
         'scanner_secret_key',
         'checkin_station_token',
+        // Contains the encrypted partner password; the frontend gets the
+        // sanitised version through the appended `inkasso` attribute instead.
+        'inkasso_settings',
     ];
 
-    protected $appends = ['theme', 'pwa_manifest', 'logo_url'];
+    protected $appends = ['theme', 'pwa_manifest', 'logo_url', 'inkasso'];
 
     protected static function boot()
     {
@@ -290,6 +296,19 @@ class Gym extends Model
     public function googleSheetIntegration()
     {
         return $this->hasOne(GymGoogleSheetIntegration::class);
+    }
+
+    public function beInIntegration()
+    {
+        return $this->hasOne(GymBeInIntegration::class);
+    }
+
+    /**
+     * Whether member check-in codes are issued by be-in instead of gymportal.io.
+     */
+    public function usesBeIn(): bool
+    {
+        return (bool) $this->beInIntegration?->isConfigured();
     }
 
     /**
@@ -740,6 +759,7 @@ class Gym extends Model
             'legal_urls' => $this->getLegalUrlsArray(),
             'rolling_qr_enabled' => $this->rolling_qr_enabled,
             'rolling_qr_interval' => $this->rolling_qr_interval ?? 3,
+            'checkin_provider' => $this->usesBeIn() ? 'be_in' : 'gymportal-io',
             'pwa_login_disabled' => $this->isPwaLoginDisabled(),
             'app_store_links' => $this->getAppStoreLinks(),
         ];
@@ -1508,5 +1528,147 @@ class Gym extends Model
     public function isOnlineContractEnabled(): bool
     {
         return ($this->contract_settings['signing_method'] ?? 'offline') === 'online';
+    }
+
+    // === INKASSO SETTINGS ===
+
+    /** Remaining claims are always written off once the partner closes a case. */
+    public const RESIDUAL_ALWAYS_WRITE_OFF = 'always_write_off';
+
+    /** Remaining claims are only written off when the partner says so. */
+    public const RESIDUAL_PARTNER_DECISION = 'partner_decision';
+
+    /**
+     * Days a member is given to pay, used when a level carries no own value.
+     */
+    public const DEFAULT_PAYMENT_PERIOD_DAYS = 14;
+
+    /**
+     * Default dunning levels. Level 4 is the handover to the collection partner
+     * and is never triggered automatically.
+     *
+     * `trigger_days` is the waiting time until the level is reached,
+     * `payment_period_days` the deadline printed in the notice sent for it.
+     */
+    public const DEFAULT_DUNNING_LEVELS = [
+        ['level' => 1, 'trigger_days' => 7, 'payment_period_days' => 14, 'fee' => 0.0, 'effect' => 'Zahlungserinnerung per E-Mail'],
+        ['level' => 2, 'trigger_days' => 14, 'payment_period_days' => 14, 'fee' => 5.0, 'effect' => '1. Mahnung, Gebühr wird als Forderung gebucht'],
+        ['level' => 3, 'trigger_days' => 14, 'payment_period_days' => 10, 'fee' => 10.0, 'effect' => '2. Mahnung, Mitglied wird „Bereit für Inkasso“'],
+        ['level' => 4, 'trigger_days' => null, 'payment_period_days' => null, 'fee' => 0.0, 'effect' => 'Übergabe an den Inkassopartner, Zugangssperre'],
+    ];
+
+    public function getInkassoSettingsAttribute($value): array
+    {
+        $defaults = [
+            'active' => false,
+            'partner' => 'diagonal',
+            'tenant_id' => null,
+            // Five character creditor number issued by DIAGONAL (ClientDataItem.clientNumber).
+            'client_number' => null,
+            'username' => null,
+            'password' => null,
+            // Route the API calls to the DIAGONAL test host instead of production.
+            'sandbox' => false,
+            'creditor_name' => null,
+            'contact' => null,
+            'min_amount' => 10.0,
+            'include_minors' => false,
+            'residual_handling' => self::RESIDUAL_ALWAYS_WRITE_OFF,
+            'auto_resubmit' => true,
+            'handover_flat_fee' => 0,
+            'default_interest_rate' => 5.0,
+            'activated_at' => null,
+            'levels' => self::DEFAULT_DUNNING_LEVELS,
+        ];
+
+        $settings = $value ? json_decode($value, true) : [];
+
+        return array_merge($defaults, is_array($settings) ? $settings : []);
+    }
+
+    public function isInkassoEnabled(): bool
+    {
+        return (bool) ($this->inkasso_settings['active'] ?? false);
+    }
+
+    /**
+     * Whether the partner API calls of this gym go to the test environment.
+     */
+    public function usesInkassoSandbox(): bool
+    {
+        return (bool) ($this->inkasso_settings['sandbox'] ?? false);
+    }
+
+    /**
+     * The partner password is stored encrypted; decrypt it for API calls only.
+     */
+    public function getInkassoPassword(): ?string
+    {
+        $stored = $this->inkasso_settings['password'] ?? null;
+
+        if (! $stored) {
+            return null;
+        }
+
+        try {
+            return Crypt::decryptString($stored);
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
+    /**
+     * Appended counterpart of the hidden `inkasso_settings` column, so pages
+     * that serialise the whole gym still see the safe settings.
+     */
+    public function getInkassoAttribute(): array
+    {
+        return $this->getInkassoSettingsForDisplay();
+    }
+
+    /**
+     * Settings safe to expose to the frontend: the password is reduced to a
+     * boolean flag so the secret never leaves the server.
+     */
+    public function getInkassoSettingsForDisplay(): array
+    {
+        $settings = $this->inkasso_settings;
+        $settings['has_password'] = ! empty($settings['password']);
+        unset($settings['password']);
+
+        return $settings;
+    }
+
+    /**
+     * The configured fee for a dunning level, falling back to the defaults.
+     */
+    public function getDunningFee(int $level): float
+    {
+        foreach ($this->inkasso_settings['levels'] ?? [] as $config) {
+            if ((int) ($config['level'] ?? 0) === $level) {
+                return (float) ($config['fee'] ?? 0);
+            }
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * Days the member is given to pay after a notice of this level was sent.
+     *
+     * Settings saved before this option existed carry no value, so the default
+     * period applies until the gym configures one.
+     */
+    public function getDunningPaymentPeriodDays(int $level): int
+    {
+        foreach ($this->inkasso_settings['levels'] ?? [] as $config) {
+            if ((int) ($config['level'] ?? 0) === $level) {
+                $days = $config['payment_period_days'] ?? null;
+
+                return $days === null ? self::DEFAULT_PAYMENT_PERIOD_DAYS : (int) $days;
+            }
+        }
+
+        return self::DEFAULT_PAYMENT_PERIOD_DAYS;
     }
 }
