@@ -25,7 +25,7 @@ class BeInQrCodeTest extends TestCase
     /**
      * @return array{0: Gym, 1: Member, 2: string}
      */
-    private function memberOfBeInGym(array $memberOverrides = [], bool $withBeIn = true): array
+    private function memberOfBeInGym(array $memberOverrides = [], bool $withBeIn = true, float $validityMinutes = 2): array
     {
         $gym = Gym::factory()->create();
 
@@ -35,7 +35,7 @@ class BeInQrCodeTest extends TestCase
                 'enabled' => true,
                 'api_key' => 'gym-key',
                 'location_id' => 'loc-1',
-                'validity_minutes' => 2,
+                'validity_minutes' => $validityMinutes,
             ]);
         }
 
@@ -46,12 +46,12 @@ class BeInQrCodeTest extends TestCase
         return [$gym, $member, $token];
     }
 
-    private function fakeBeIn(): void
+    private function fakeBeIn(int $validitySeconds = 120): void
     {
         Http::fake([
             'bein.test/v1/qr-code' => Http::response([
                 'request_id' => 'bein_req_1',
-                'expires_at' => now()->addMinutes(2)->toIso8601String(),
+                'expires_at' => now()->addSeconds($validitySeconds)->toIso8601String(),
                 'image_png' => base64_encode('png'),
             ]),
         ]);
@@ -84,6 +84,37 @@ class BeInQrCodeTest extends TestCase
 
         $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
         $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
+
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function a_fresh_code_refreshes_after_the_configured_validity(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->fakeBeIn(30);
+        [, , $token] = $this->memberOfBeInGym(validityMinutes: 0.5);
+
+        $this->withToken($token)
+            ->getJson('/api/pwa/member/qr-code')
+            ->assertOk()
+            ->assertJsonPath('data.refresh_in', 30);
+    }
+
+    #[Test]
+    public function a_cached_code_refreshes_when_it_expires(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->fakeBeIn(30);
+        [, , $token] = $this->memberOfBeInGym(validityMinutes: 0.5);
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
+        $this->travel(10)->seconds();
+
+        $this->withToken($token)
+            ->getJson('/api/pwa/member/qr-code')
+            ->assertOk()
+            ->assertJsonPath('data.refresh_in', 20);
 
         Http::assertSentCount(1);
     }

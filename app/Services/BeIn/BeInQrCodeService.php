@@ -92,16 +92,17 @@ class BeInQrCodeService
     }
 
     /**
-     * Seconds until the member app should fetch a new code.
+     * Seconds until the member app should fetch a new code: the remaining
+     * lifetime of the code, so a fresh code reports the configured validity.
+     * The refresh margin only decides when a cached code is reissued.
      */
     public function refreshInSeconds(BeInQrCode $code, GymBeInIntegration $integration): int
     {
-        $seconds = (int) floor(now()->diffInSeconds(
-            $code->expiresAt->subSeconds($this->refreshMarginSeconds($integration)),
-            false
-        ));
+        $lifetime = (int) ceil($integration->effectiveValidityMinutes() * 60);
+        $remaining = (int) ceil(now()->diffInSeconds($code->expiresAt, false));
 
-        return max(self::MIN_REFRESH_SECONDS, $seconds);
+        // be-in's clock may run slightly ahead or behind ours.
+        return max(self::MIN_REFRESH_SECONDS, min($lifetime, $remaining));
     }
 
     /**
