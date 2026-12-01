@@ -86,6 +86,12 @@ class ScannerAccessLog extends Model
     ];
 
     /**
+     * metadata.source of entries booked from a be-in pod. They are logged as
+     * SCAN_TYPE_QR, since the member shows a QR code there too.
+     */
+    const SOURCE_BE_IN = 'be_in';
+
+    /**
      * Denial kinds the operator can actually resolve, stored in the metadata so
      * the live log can offer the matching shortcut. Matching on the German
      * denial text would break the moment the wording changes.

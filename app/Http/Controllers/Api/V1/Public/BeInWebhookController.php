@@ -39,21 +39,35 @@ class BeInWebhookController extends Controller
 
         $event = json_decode($request->getContent(), true);
 
-        if (! is_array($event) || empty($event['id']) || ! is_string($event['id'])) {
+        Log::debug('be-in webhook event received', [
+            'gym_id' => $integration->gym_id,
+            'event' => $event,
+        ]);
+
+        if (! is_array($event)) {
             return response()->noContent(400);
         }
 
-        // Idempotency: one delivery per event id.
-        if (! Cache::add('bein:evt:'.hash('sha256', $event['id']), true, now()->addDay())) {
+        // Only entry.recorded is subscribed; acknowledge anything else.
+        if (($event['event'] ?? null) !== 'entry.recorded') {
             return response()->noContent();
         }
 
-        if (($event['type'] ?? null) === 'entry.recorded' && is_array($event['data'] ?? null)) {
-            if (! $integration->enabled) {
-                return response()->noContent();
-            }
+        $data = $event['data'] ?? null;
 
-            $service->recordEntry($integration, $event['data']);
+        $requestId = is_array($data) ? ($data['request_id'] ?? null) : null;
+
+        if (! is_string($requestId) || $requestId === '') {
+            return response()->noContent(400);
+        }
+
+        // Idempotency: data.request_id identifies the entry, one booking each.
+        if (! Cache::add('bein:entry:'.hash('sha256', $requestId), true, now()->addDay())) {
+            return response()->noContent();
+        }
+
+        if ($integration->enabled) {
+            $service->recordEntry($integration, $data);
         }
 
         return response()->noContent();

@@ -37,21 +37,30 @@
                 {{ checkin.check_out_time ? calculateDuration(checkin.check_in_time, checkin.check_out_time) : '-' }}
               </td>
               <td class="px-3.5 py-3.5 whitespace-nowrap">
-                <span
-                  :class="[
-                    'inline-flex items-center px-2 py-0.5 rounded text-xs font-medium',
-                    checkin.check_in_method === 'nfc_card'
-                      ? 'bg-purple-100 text-purple-800'
-                      : checkin.check_in_method === 'manual'
-                        ? 'bg-fill text-ink'
-                        : 'bg-info-soft text-info-strong'
-                  ]"
-                >
-                  <CreditCard v-if="checkin.check_in_method === 'nfc_card'" class="w-3 h-3 mr-1" />
-                  <Edit v-else-if="checkin.check_in_method === 'manual'" class="w-3 h-3 mr-1" />
-                  <QrCode v-else class="w-3 h-3 mr-1" />
-                  {{ checkin.check_in_method_text || 'Unbekannt' }}
-                </span>
+                <div class="flex items-center gap-1.5">
+                  <span
+                    :class="[
+                      'inline-flex items-center px-2 py-0.5 rounded text-xs font-medium',
+                      checkin.check_in_method === 'nfc_card'
+                        ? 'bg-purple-100 text-purple-800'
+                        : checkin.check_in_method === 'manual'
+                          ? 'bg-fill text-ink'
+                          : 'bg-info-soft text-info-strong'
+                    ]"
+                  >
+                    <CreditCard v-if="checkin.check_in_method === 'nfc_card'" class="w-3 h-3 mr-1" />
+                    <Edit v-else-if="checkin.check_in_method === 'manual'" class="w-3 h-3 mr-1" />
+                    <QrCode v-else class="w-3 h-3 mr-1" />
+                    <!-- be-in scans a QR code too; the provider gets its own badge -->
+                    {{ checkin.check_in_method === 'be_in' ? 'QR-Code' : (checkin.check_in_method_text || 'Unbekannt') }}
+                  </span>
+                  <span
+                    v-if="checkin.check_in_method === 'be_in'"
+                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-black text-white ring-1 ring-inset ring-white/15"
+                  >
+                    be-in
+                  </span>
+                </div>
               </td>
             </tr>
           </tbody>

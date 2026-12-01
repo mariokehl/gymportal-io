@@ -5,6 +5,7 @@ namespace App\Services\BeIn;
 use App\Models\CheckIn;
 use App\Models\GymBeInIntegration;
 use App\Models\Member;
+use App\Models\ScannerAccessLog;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -33,14 +34,16 @@ class BeInQrCodeService
     private const MIN_REFRESH_SECONDS = 2;
 
     /**
-     * How long after expiry a scan of an issued code is still accepted.
-     */
-    private const REQUEST_MAPPING_GRACE_MINUTES = 10;
-
-    /**
      * Same debounce as the gymportal.io scanners.
      */
     private const DEBOUNCE_SECONDS = 30;
+
+    /**
+     * Values of metadata.purpose sent with each code.
+     */
+    public const PURPOSE_MEMBERSHIP = 'membership';
+
+    public const PURPOSE_GUEST_PASS = 'guest-pass';
 
     public function __construct(private readonly BeInClient $client) {}
 
@@ -73,14 +76,8 @@ class BeInQrCodeService
             [
                 'gym_id' => (string) $integration->gym_id,
                 'member_id' => (string) $member->id,
+                'purpose' => $this->purposeFor($member),
             ],
-        );
-
-        // Only scans of codes we issued ourselves are booked, see recordEntry().
-        Cache::put(
-            $this->requestKey($code->requestId),
-            ['gym_id' => $integration->gym_id, 'member_id' => $member->id],
-            $code->expiresAt->addMinutes(self::REQUEST_MAPPING_GRACE_MINUTES)
         );
 
         $ttl = $code->expiresAt->subSeconds($this->refreshMarginSeconds($integration));
@@ -145,17 +142,27 @@ class BeInQrCodeService
     /**
      * Book an entry.recorded event as check-in.
      *
-     * Returns the check-in, or null when the event does not belong to a code
-     * this gym issued.
+     * The member comes from data.metadata, which be-in echoes exactly as sent
+     * in issueFor(); data.request_id identifies the entry, not the code.
+     *
+     * Returns the check-in, or null when the event does not belong to a
+     * member of this gym.
      */
     public function recordEntry(GymBeInIntegration $integration, array $data): ?CheckIn
     {
         $requestId = $data['request_id'] ?? null;
-        $mapping = is_string($requestId) ? Cache::get($this->requestKey($requestId)) : null;
+        $metadata = is_array($data['metadata'] ?? null) ? $data['metadata'] : [];
+        $gymId = $metadata['gym_id'] ?? null;
+        $memberId = $metadata['member_id'] ?? null;
 
         // Tenant boundary: a code issued for another gym never books here.
-        if (! is_array($mapping) || (int) $mapping['gym_id'] !== (int) $integration->gym_id) {
-            Log::warning('be-in entry for unknown request ignored', [
+        $member = is_string($gymId) && is_string($memberId) && ctype_digit($memberId)
+            && $gymId === (string) $integration->gym_id
+                ? Member::where('gym_id', $integration->gym_id)->find((int) $memberId)
+                : null;
+
+        if (! $member) {
+            Log::warning('be-in entry for unknown member ignored', [
                 'gym_id' => $integration->gym_id,
                 'request_id' => is_string($requestId) ? $requestId : null,
             ]);
@@ -163,13 +170,9 @@ class BeInQrCodeService
             return null;
         }
 
-        $member = Member::where('gym_id', $integration->gym_id)->find($mapping['member_id']);
-
-        if (! $member) {
-            return null;
-        }
-
         $integration->forceFill(['last_entry_at' => now()])->save();
+
+        $this->logAccess($integration, $member, $data);
 
         $recent = CheckIn::where('member_id', $member->id)
             ->where('check_in_time', '>=', now()->subSeconds(self::DEBOUNCE_SECONDS))
@@ -187,6 +190,37 @@ class BeInQrCodeService
         ]);
     }
 
+    /**
+     * Write to the scanner access log, so be-in entries show up in the live
+     * log. Logged as a QR code scan; metadata.source marks the provider.
+     */
+    private function logAccess(GymBeInIntegration $integration, Member $member, array $data): void
+    {
+        ScannerAccessLog::create([
+            'gym_id' => $integration->gym_id,
+            'device_number' => null,
+            'member_id' => $member->id,
+            'home_gym_id' => $member->gym_id,
+            'scan_type' => ScannerAccessLog::SCAN_TYPE_QR,
+            'access_granted' => true,
+            'denial_reason' => null,
+            'metadata' => [
+                'source' => ScannerAccessLog::SOURCE_BE_IN,
+                'bein_request_id' => is_string($data['request_id'] ?? null) ? $data['request_id'] : null,
+                'bein_pod_id' => is_string($data['pod_id'] ?? null) ? $data['pod_id'] : null,
+                'purpose' => is_string($data['metadata']['purpose'] ?? null) ? $data['metadata']['purpose'] : null,
+            ],
+        ]);
+    }
+
+    /**
+     * Guest access wins over a membership, as on the gymportal.io scanners.
+     */
+    private function purposeFor(Member $member): string
+    {
+        return $member->hasGuestAccess() ? self::PURPOSE_GUEST_PASS : self::PURPOSE_MEMBERSHIP;
+    }
+
     private function ensureMayEnter(Member $member): void
     {
         if (! $member->isActive() && ! $member->isExtern()) {
@@ -198,10 +232,5 @@ class BeInQrCodeService
         if ($config && ! $config->hasValidQrCode()) {
             throw new BeInAccessDeniedException('QR code is disabled or invalidated.');
         }
-    }
-
-    private function requestKey(string $requestId): string
-    {
-        return 'bein:req:'.hash('sha256', $requestId);
     }
 }

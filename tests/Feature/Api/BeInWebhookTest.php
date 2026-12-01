@@ -6,8 +6,8 @@ use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\GymBeInIntegration;
 use App\Models\Member;
+use App\Models\ScannerAccessLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -32,17 +32,6 @@ class BeInWebhookTest extends TestCase
         ]);
     }
 
-    /**
-     * Simulate a code issued by BeInQrCodeService.
-     */
-    private function issued(string $requestId, GymBeInIntegration $integration, Member $member): void
-    {
-        Cache::put('bein:req:'.hash('sha256', $requestId), [
-            'gym_id' => $integration->gym_id,
-            'member_id' => $member->id,
-        ], now()->addMinutes(10));
-    }
-
     private function deliver(GymBeInIntegration $integration, array $event, ?string $secret = null, ?int $timestampMs = null)
     {
         $body = json_encode($event);
@@ -61,18 +50,23 @@ class BeInWebhookTest extends TestCase
         );
     }
 
-    private function entryEvent(string $requestId, string $eventId = 'evt-1'): array
+    /**
+     * An entry for a code issued to the member; be-in echoes the metadata as sent.
+     */
+    private function entryEvent(Member $member, string $requestId = 'entry-1'): array
     {
         return [
-            'id' => $eventId,
-            'type' => 'entry.recorded',
-            'created_at' => now()->toIso8601String(),
+            'event' => 'entry.recorded',
             'data' => [
                 'request_id' => $requestId,
                 'pod_id' => 'pod-1',
                 'scanned_at' => now()->toIso8601String(),
-                'metadata' => [],
+                'metadata' => [
+                    'gym_id' => (string) $member->gym_id,
+                    'member_id' => (string) $member->id,
+                ],
             ],
+            'timestamp' => now()->toIso8601String(),
         ];
     }
 
@@ -81,9 +75,8 @@ class BeInWebhookTest extends TestCase
     {
         $integration = $this->integration();
         $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
-        $this->issued('req-1', $integration, $member);
 
-        $this->deliver($integration, $this->entryEvent('req-1'))->assertNoContent();
+        $this->deliver($integration, $this->entryEvent($member))->assertNoContent();
 
         $this->assertDatabaseHas('check_ins', [
             'member_id' => $member->id,
@@ -91,6 +84,15 @@ class BeInWebhookTest extends TestCase
             'check_in_method' => 'be_in',
         ]);
         $this->assertNotNull($integration->fresh()->last_entry_at);
+
+        // Shows up in the live log as a granted QR code scan from be-in.
+        $log = ScannerAccessLog::sole();
+        $this->assertEquals($member->id, $log->member_id);
+        $this->assertEquals($integration->gym_id, $log->gym_id);
+        $this->assertSame(ScannerAccessLog::SCAN_TYPE_QR, $log->scan_type);
+        $this->assertTrue($log->access_granted);
+        $this->assertSame(ScannerAccessLog::SOURCE_BE_IN, $log->metadata['source']);
+        $this->assertSame('entry-1', $log->metadata['bein_request_id']);
     }
 
     #[Test]
@@ -98,9 +100,8 @@ class BeInWebhookTest extends TestCase
     {
         $integration = $this->integration();
         $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
-        $this->issued('req-1', $integration, $member);
 
-        $this->deliver($integration, $this->entryEvent('req-1'), secret: 'wrong')->assertUnauthorized();
+        $this->deliver($integration, $this->entryEvent($member), secret: 'wrong')->assertUnauthorized();
 
         $this->assertSame(0, CheckIn::count());
     }
@@ -110,11 +111,10 @@ class BeInWebhookTest extends TestCase
     {
         $integration = $this->integration();
         $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
-        $this->issued('req-1', $integration, $member);
 
         $sixMinutesAgo = (int) floor(microtime(true) * 1000) - 360_000;
 
-        $this->deliver($integration, $this->entryEvent('req-1'), timestampMs: $sixMinutesAgo)->assertUnauthorized();
+        $this->deliver($integration, $this->entryEvent($member), timestampMs: $sixMinutesAgo)->assertUnauthorized();
 
         $this->assertSame(0, CheckIn::count());
     }
@@ -130,21 +130,65 @@ class BeInWebhookTest extends TestCase
     {
         $integration = $this->integration();
         $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
-        $this->issued('req-1', $integration, $member);
 
-        $this->deliver($integration, $this->entryEvent('req-1'))->assertNoContent();
+        $this->deliver($integration, $this->entryEvent($member))->assertNoContent();
         $this->travel(2)->minutes();
-        $this->deliver($integration, $this->entryEvent('req-1'))->assertNoContent();
+        $this->deliver($integration, $this->entryEvent($member))->assertNoContent();
 
         $this->assertSame(1, CheckIn::count());
     }
 
     #[Test]
-    public function an_unknown_request_id_books_nothing(): void
+    public function a_new_entry_with_the_same_code_is_booked_again(): void
     {
         $integration = $this->integration();
+        $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
 
-        $this->deliver($integration, $this->entryEvent('never-issued'))->assertNoContent();
+        $this->deliver($integration, $this->entryEvent($member, 'entry-1'))->assertNoContent();
+        $this->travel(2)->minutes();
+        $this->deliver($integration, $this->entryEvent($member, 'entry-2'))->assertNoContent();
+
+        $this->assertSame(2, CheckIn::count());
+    }
+
+    #[Test]
+    public function an_entry_without_metadata_books_nothing(): void
+    {
+        $integration = $this->integration();
+        $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
+
+        $event = $this->entryEvent($member);
+        $event['data']['metadata'] = [];
+
+        $this->deliver($integration, $event)->assertNoContent();
+
+        $this->assertSame(0, CheckIn::count());
+    }
+
+    #[Test]
+    public function an_entry_without_request_id_is_rejected(): void
+    {
+        $integration = $this->integration();
+        $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
+
+        $event = $this->entryEvent($member);
+        unset($event['data']['request_id']);
+
+        $this->deliver($integration, $event)->assertStatus(400);
+
+        $this->assertSame(0, CheckIn::count());
+    }
+
+    #[Test]
+    public function other_events_are_acknowledged_without_booking(): void
+    {
+        $integration = $this->integration();
+        $member = Member::factory()->create(['gym_id' => $integration->gym_id]);
+
+        $event = $this->entryEvent($member);
+        $event['event'] = 'something.else';
+
+        $this->deliver($integration, $event)->assertNoContent();
 
         $this->assertSame(0, CheckIn::count());
     }
@@ -155,10 +199,25 @@ class BeInWebhookTest extends TestCase
         $gymA = $this->integration();
         $gymB = $this->integration();
         $memberB = Member::factory()->create(['gym_id' => $gymB->gym_id]);
-        $this->issued('req-b', $gymB, $memberB);
 
         // Delivered to gym A's endpoint, signed with gym A's secret.
-        $this->deliver($gymA, $this->entryEvent('req-b'))->assertNoContent();
+        $this->deliver($gymA, $this->entryEvent($memberB))->assertNoContent();
+
+        $this->assertSame(0, CheckIn::count());
+        $this->assertSame(0, ScannerAccessLog::count());
+    }
+
+    #[Test]
+    public function a_member_of_another_gym_never_books_under_the_own_gym_id(): void
+    {
+        $gymA = $this->integration();
+        $gymB = $this->integration();
+        $memberB = Member::factory()->create(['gym_id' => $gymB->gym_id]);
+
+        $event = $this->entryEvent($memberB);
+        $event['data']['metadata']['gym_id'] = (string) $gymA->gym_id;
+
+        $this->deliver($gymA, $event)->assertNoContent();
 
         $this->assertSame(0, CheckIn::count());
     }

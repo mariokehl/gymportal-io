@@ -6,6 +6,7 @@ use App\Models\Gym;
 use App\Models\GymBeInIntegration;
 use App\Models\Member;
 use App\Models\MemberAccessConfig;
+use App\Services\BeIn\BeInQrCodeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\Test;
@@ -73,7 +74,38 @@ class BeInQrCodeTest extends TestCase
             ->assertJsonPath('data.member.member_number', $member->member_number);
 
         Http::assertSent(fn ($request) => $request['metadata']['member_id'] === (string) $member->id
+            && $request['metadata']['purpose'] === BeInQrCodeService::PURPOSE_MEMBERSHIP
             && $request->hasHeader('Authorization', 'Bearer gym-key'));
+    }
+
+    #[Test]
+    public function a_member_with_guest_access_gets_a_guest_pass_code(): void
+    {
+        $this->fakeBeIn();
+        [, , $token] = $this->memberOfBeInGym(['guest_access' => true]);
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
+
+        Http::assertSent(fn ($request) => $request['metadata']['purpose'] === BeInQrCodeService::PURPOSE_GUEST_PASS);
+    }
+
+    #[Test]
+    public function a_scan_echoing_the_metadata_books_the_member(): void
+    {
+        $this->fakeBeIn();
+        [$gym, $member, $token] = $this->memberOfBeInGym();
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
+
+        $metadata = Http::recorded()[0][0]['metadata'];
+
+        // be-in assigns its own request_id per entry and echoes the metadata as sent.
+        $checkIn = app(BeInQrCodeService::class)->recordEntry(
+            GymBeInIntegration::where('gym_id', $gym->id)->firstOrFail(),
+            ['request_id' => 'entry-1', 'metadata' => $metadata],
+        );
+
+        $this->assertSame($member->id, $checkIn?->member_id);
     }
 
     #[Test]

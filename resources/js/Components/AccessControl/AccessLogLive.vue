@@ -333,6 +333,13 @@
                                                 />
 
                                                 <span
+                                                    v-if="log.metadata?.source === 'be_in'"
+                                                    class="inline-flex items-center bg-black text-white ring-1 ring-inset ring-white/15 rounded px-2 py-0.5 text-xs font-medium"
+                                                >
+                                                    be-in
+                                                </span>
+
+                                                <span
                                                     v-if="log.is_cross_location"
                                                     class="inline-flex items-center gap-1 bg-warning-soft text-warning-strong rounded px-2 py-0.5 text-xs font-medium"
                                                 >
