@@ -42,7 +42,9 @@
                     </div>
                 </div>
 
-                <form class="space-y-6" @submit.prevent="saveSettings">
+                <!-- novalidate: the validity field steps in half minutes but accepts any two-decimal value;
+                     UpdateBeInSettingsRequest validates the range and precision. -->
+                <form class="space-y-6" novalidate @submit.prevent="saveSettings">
                     <div class="flex items-start">
                         <div class="flex items-center h-7">
                             <input
@@ -142,13 +144,13 @@
                                     id="be-in-validity"
                                     v-model.number="form.validity_minutes"
                                     type="number"
-                                    min="0.01"
+                                    min="0.5"
                                     max="60"
-                                    step="0.01"
+                                    step="0.5"
                                     placeholder="5"
-                                    class="field block w-32 px-3 py-1.5"
+                                    class="field block w-32 px-3 py-1.5 tabular-nums"
                                 />
-                                <span v-if="validityLabel" class="text-sm text-ink-muted">= {{ validityLabel }}</span>
+                                <span v-if="validityLabel" class="text-sm text-ink-muted tabular-nums">= {{ validityLabel }}</span>
                             </div>
                             <p class="mt-1 text-xs text-ink-muted">
                                 0,01 bis 60 Minuten, z. B. 0,5 für 30 Sekunden. Leer lassen für den Standard von be-in (5 Minuten).
