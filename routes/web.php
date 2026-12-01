@@ -254,6 +254,11 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         Route::post('/google-sheet-settings', [AccessControlController::class, 'updateGoogleSheetSettings'])->name('google-sheet-settings.update');
         Route::delete('/google-sheet-settings', [AccessControlController::class, 'removeGoogleSheetSettings'])->name('google-sheet-settings.destroy');
         Route::post('/google-sheet-settings/test', [AccessControlController::class, 'testGoogleSheetSync'])->name('google-sheet-settings.test');
+
+        // be-in (third-party access pods, replaces the member QR code)
+        Route::put('/be-in-settings', [AccessControlController::class, 'updateBeInSettings'])->name('be-in-settings.update');
+        Route::delete('/be-in-settings', [AccessControlController::class, 'removeBeInSettings'])->name('be-in-settings.destroy');
+        Route::post('/be-in-settings/locations', [AccessControlController::class, 'beInLocations'])->name('be-in-settings.locations');
     });
 
     // Sperrliste / Betrugsprävention

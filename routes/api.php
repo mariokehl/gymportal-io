@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\ScannerController;
 use App\Http\Controllers\Api\V1\MollieSetupController;
+use App\Http\Controllers\Api\V1\Public\BeInWebhookController;
 use App\Http\Controllers\Api\V1\Public\MollieWebhookController;
 use App\Http\Controllers\Api\WidgetController;
 use App\Http\Controllers\Guest\GuestAuthController;
@@ -42,6 +43,10 @@ Route::prefix('v1')->name('v1.')->group(function () {
     // Public routes
     Route::name('public.')->prefix('/public')->group(static function (): void {
         Route::post('/mollie/webhook', [MollieWebhookController::class, 'handle'])->name('mollie.webhook');
+        Route::post('/be-in/webhook/{token}', [BeInWebhookController::class, 'handle'])
+            // No throttle: all deliveries come from be-in's servers and are never retried.
+            ->where('token', '[A-Za-z0-9]{48}')
+            ->name('be-in.webhook');
     });
 
     // Agent API: automations acting for one gym, authenticated by a token per gym

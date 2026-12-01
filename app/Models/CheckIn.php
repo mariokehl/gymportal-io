@@ -23,6 +23,8 @@ class CheckIn extends Model
         'check_out_time' => 'datetime',
     ];
 
+    public const METHOD_BE_IN = 'be_in';
+
     protected $appends = ['check_in_method_text'];
 
     public function member()
@@ -68,6 +70,7 @@ class CheckIn extends Model
             'nfc_card' => 'NFC-Tag',
             'manual' => 'Manuell',
             'guest_service' => 'Gast-QR',
+            'be_in' => 'be-in',
         ][$this->check_in_method] ?? $this->check_in_method;
     }
 
