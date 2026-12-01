@@ -39,6 +39,11 @@ class BeInWebhookController extends Controller
 
         $event = json_decode($request->getContent(), true);
 
+        Log::debug('be-in webhook event received', [
+            'gym_id' => $integration->gym_id,
+            'event' => $event,
+        ]);
+
         if (! is_array($event) || empty($event['id']) || ! is_string($event['id'])) {
             return response()->noContent(400);
         }
