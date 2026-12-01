@@ -37,6 +37,13 @@ class BeInQrCodeService
      */
     private const DEBOUNCE_SECONDS = 30;
 
+    /**
+     * Values of metadata.purpose sent with each code.
+     */
+    public const PURPOSE_MEMBERSHIP = 'membership';
+
+    public const PURPOSE_GUEST_PASS = 'guest-pass';
+
     public function __construct(private readonly BeInClient $client) {}
 
     /**
@@ -68,6 +75,7 @@ class BeInQrCodeService
             [
                 'gym_id' => (string) $integration->gym_id,
                 'member_id' => (string) $member->id,
+                'purpose' => $this->purposeFor($member),
             ],
         );
 
@@ -177,6 +185,14 @@ class BeInQrCodeService
             'check_in_time' => now(),
             'check_in_method' => CheckIn::METHOD_BE_IN,
         ]);
+    }
+
+    /**
+     * Guest access wins over a membership, as on the gymportal.io scanners.
+     */
+    private function purposeFor(Member $member): string
+    {
+        return $member->hasGuestAccess() ? self::PURPOSE_GUEST_PASS : self::PURPOSE_MEMBERSHIP;
     }
 
     private function ensureMayEnter(Member $member): void

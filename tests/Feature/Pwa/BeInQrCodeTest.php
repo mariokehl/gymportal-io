@@ -74,7 +74,19 @@ class BeInQrCodeTest extends TestCase
             ->assertJsonPath('data.member.member_number', $member->member_number);
 
         Http::assertSent(fn ($request) => $request['metadata']['member_id'] === (string) $member->id
+            && $request['metadata']['purpose'] === BeInQrCodeService::PURPOSE_MEMBERSHIP
             && $request->hasHeader('Authorization', 'Bearer gym-key'));
+    }
+
+    #[Test]
+    public function a_member_with_guest_access_gets_a_guest_pass_code(): void
+    {
+        $this->fakeBeIn();
+        [, , $token] = $this->memberOfBeInGym(['guest_access' => true]);
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
+
+        Http::assertSent(fn ($request) => $request['metadata']['purpose'] === BeInQrCodeService::PURPOSE_GUEST_PASS);
     }
 
     #[Test]
