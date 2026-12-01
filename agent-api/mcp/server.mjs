@@ -17,7 +17,7 @@ const TOKEN = process.env.GYMPORTAL_API_TOKEN || '';
 const id = { type: 'integer', description: 'Member id (from find_member or list_members)' };
 
 const TOOLS = [
-  { name: 'health', description: 'Which gym this token belongs to and what it may do.', props: {}, call: () => ['GET', 'health'] },
+  { name: 'health', description: 'Which gym this token belongs to, what it may do, and until when the gym has access (trial or subscription).', props: {}, call: () => ['GET', 'health'] },
   { name: 'list_plans', description: 'Active membership plans with price, commitment and notice period.', props: {}, call: () => ['GET', 'plans'] },
   {
     name: 'find_member',

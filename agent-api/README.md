@@ -36,7 +36,7 @@ Base: `/api/v1/agent`, authentication via `Authorization: Bearer <token>`. Fully
 
 | Method | Path | Ability | Purpose |
 | --- | --- | --- | --- |
-| GET | `/health` | – | Gym and abilities of the token |
+| GET | `/health` | – | Gym and abilities of the token, plus until when the gym has access (`access`: trial or subscription end) |
 | GET | `/plans` | `plans.read` | Plans, prices, term, notice period |
 | GET | `/members` | `members.read` | Search by name, email, member number |
 | GET | `/members/lookup` | `members.read` | Exactly one member by email, number or phone |
