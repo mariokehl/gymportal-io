@@ -6,6 +6,7 @@ use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\GymBeInIntegration;
 use App\Models\Member;
+use App\Models\ScannerAccessLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
@@ -84,6 +85,14 @@ class BeInWebhookTest extends TestCase
         ]);
         $this->assertNotNull($integration->fresh()->last_entry_at);
 
+        // Shows up in the live log as a granted QR code scan from be-in.
+        $log = ScannerAccessLog::sole();
+        $this->assertEquals($member->id, $log->member_id);
+        $this->assertEquals($integration->gym_id, $log->gym_id);
+        $this->assertSame(ScannerAccessLog::SCAN_TYPE_QR, $log->scan_type);
+        $this->assertTrue($log->access_granted);
+        $this->assertSame(ScannerAccessLog::SOURCE_BE_IN, $log->metadata['source']);
+        $this->assertSame('entry-1', $log->metadata['bein_request_id']);
     }
 
     #[Test]
@@ -195,6 +204,7 @@ class BeInWebhookTest extends TestCase
         $this->deliver($gymA, $this->entryEvent($memberB))->assertNoContent();
 
         $this->assertSame(0, CheckIn::count());
+        $this->assertSame(0, ScannerAccessLog::count());
     }
 
     #[Test]

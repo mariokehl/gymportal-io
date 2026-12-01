@@ -5,6 +5,7 @@ namespace App\Services\BeIn;
 use App\Models\CheckIn;
 use App\Models\GymBeInIntegration;
 use App\Models\Member;
+use App\Models\ScannerAccessLog;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -171,6 +172,8 @@ class BeInQrCodeService
 
         $integration->forceFill(['last_entry_at' => now()])->save();
 
+        $this->logAccess($integration, $member, $data);
+
         $recent = CheckIn::where('member_id', $member->id)
             ->where('check_in_time', '>=', now()->subSeconds(self::DEBOUNCE_SECONDS))
             ->first();
@@ -184,6 +187,29 @@ class BeInQrCodeService
             'gym_id' => $integration->gym_id,
             'check_in_time' => now(),
             'check_in_method' => CheckIn::METHOD_BE_IN,
+        ]);
+    }
+
+    /**
+     * Write to the scanner access log, so be-in entries show up in the live
+     * log. Logged as a QR code scan; metadata.source marks the provider.
+     */
+    private function logAccess(GymBeInIntegration $integration, Member $member, array $data): void
+    {
+        ScannerAccessLog::create([
+            'gym_id' => $integration->gym_id,
+            'device_number' => null,
+            'member_id' => $member->id,
+            'home_gym_id' => $member->gym_id,
+            'scan_type' => ScannerAccessLog::SCAN_TYPE_QR,
+            'access_granted' => true,
+            'denial_reason' => null,
+            'metadata' => [
+                'source' => ScannerAccessLog::SOURCE_BE_IN,
+                'bein_request_id' => is_string($data['request_id'] ?? null) ? $data['request_id'] : null,
+                'bein_pod_id' => is_string($data['pod_id'] ?? null) ? $data['pod_id'] : null,
+                'purpose' => is_string($data['metadata']['purpose'] ?? null) ? $data['metadata']['purpose'] : null,
+            ],
         ]);
     }
 
