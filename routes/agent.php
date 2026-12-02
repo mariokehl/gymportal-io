@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('health', [AgentReadController::class, 'health'])->middleware('agent.auth')->name('health');
 
 Route::get('plans', [AgentReadController::class, 'plans'])->middleware('agent.auth:plans.read')->name('plans');
+Route::get('settings', [AgentReadController::class, 'settings'])->middleware('agent.auth:plans.read')->name('settings');
 Route::get('occupancy', [AgentReadController::class, 'occupancy'])->middleware('agent.auth:stats.read')->name('occupancy');
 Route::get('stats', [AgentReadController::class, 'stats'])->middleware('agent.auth:stats.read')->name('stats');
 Route::get('insights/inactive-members', [AgentReadController::class, 'inactiveMembers'])->middleware('agent.auth:stats.read')->name('insights.inactive-members');

@@ -2,15 +2,19 @@
 
 namespace Tests\Feature\Api\Agent;
 
+use App\Models\Addon;
 use App\Models\AgentApiLog;
 use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\GymApiClient;
+use App\Models\GymLegalUrl;
 use App\Models\GymScanner;
 use App\Models\Member;
 use App\Models\MemberAccessConfig;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
+use App\Models\MembershipPlanDiscountPhase;
+use App\Models\PaymentMethod;
 use App\Models\ScannerAccessLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -198,6 +202,66 @@ class AgentApiTest extends TestCase
         $names = array_column($this->agent()->getJson($this->url('plans'))->assertOk()->json('data.plans'), 'name');
 
         $this->assertSame(['Flex 12'], $names);
+    }
+
+    #[Test]
+    public function plans_carry_current_promotional_phases_and_active_add_ons(): void
+    {
+        $old = MembershipPlanDiscountPhase::create(['membership_plan_id' => $this->plan->id, 'sort_order' => 0, 'duration_months' => 1, 'price' => 0, 'original_price' => 29.90]);
+        $old->delete();
+        MembershipPlanDiscountPhase::create(['membership_plan_id' => $this->plan->id, 'sort_order' => 1, 'duration_months' => 6, 'price' => 24.95, 'original_price' => 29.90]);
+        MembershipPlanDiscountPhase::create(['membership_plan_id' => $this->plan->id, 'sort_order' => 0, 'duration_months' => 2, 'price' => 19.95, 'original_price' => 29.90]);
+
+        $drinks = Addon::factory()->create(['gym_id' => $this->gym->id, 'name' => 'Getränke-Flatrate', 'price' => 9.90, 'sort_order' => 2]);
+        $towel = Addon::factory()->create(['gym_id' => $this->gym->id, 'name' => 'Handtuch', 'price' => 3.00, 'sort_order' => 1]);
+        $retired = Addon::factory()->create(['gym_id' => $this->gym->id, 'name' => 'Solarium', 'is_active' => false]);
+        $this->plan->addons()->attach($drinks->id, ['mode' => 'optional']);
+        $this->plan->addons()->attach($towel->id, ['mode' => 'included']);
+        $this->plan->addons()->attach($retired->id, ['mode' => 'optional']);
+
+        $plan = $this->agent($this->issue(['plans.read']))->getJson($this->url('plans'))->assertOk()->json('data.plans.0');
+
+        // Only the current phases, in the order they run from contract start.
+        $this->assertSame([[2, 19.95], [6, 24.95]], array_map(fn ($p) => [$p['duration_months'], $p['price']], $plan['discount_phases']));
+        $this->assertEquals(29.90, $plan['discount_phases'][0]['original_price']);
+
+        // Inactive add-ons are not offered; an included one costs the member nothing.
+        $this->assertSame(['Handtuch', 'Getränke-Flatrate'], array_column($plan['addons'], 'name'));
+        $this->assertSame(['included', 'optional'], array_column($plan['addons'], 'mode'));
+        $this->assertEquals(0.0, $plan['addons'][0]['price']);
+        $this->assertEquals(3.00, $plan['addons'][0]['list_price']);
+        $this->assertEquals(9.90, $plan['addons'][1]['price']);
+    }
+
+    #[Test]
+    public function settings_name_accepted_payment_methods_and_legal_links_of_this_gym_only(): void
+    {
+        $config = PaymentMethod::getDefaultConfig();
+        $config['sepa_direct_debit']['enabled'] = true;
+        $config['cash']['enabled'] = false;
+        $config['banktransfer']['enabled'] = true;
+        $this->gym->update(['payment_methods_config' => $config]);
+
+        GymLegalUrl::create(['gym_id' => $this->gym->id, 'type' => GymLegalUrl::TYPE_TERMS_AND_CONDITIONS, 'url' => 'https://studio.example/agb']);
+        GymLegalUrl::create(['gym_id' => $this->gym->id, 'type' => GymLegalUrl::TYPE_PRIVACY_POLICY, 'url' => 'https://studio.example/datenschutz']);
+        GymLegalUrl::create(['gym_id' => $this->otherGym->id, 'type' => GymLegalUrl::TYPE_TERMS_AND_CONDITIONS, 'url' => 'https://fremd.example/agb']);
+
+        $data = $this->agent($this->issue(['plans.read']))->getJson($this->url('settings'))->assertOk()->json('data');
+
+        $this->assertEqualsCanonicalizing(['banktransfer', 'sepa_direct_debit'], array_column($data['payment_methods'], 'key'));
+        $sepa = collect($data['payment_methods'])->firstWhere('key', 'sepa_direct_debit');
+        $this->assertTrue($sepa['requires_mandate']);
+        $this->assertSame(['key', 'name', 'via', 'requires_mandate'], array_keys($sepa));
+
+        $this->assertSame(
+            ['privacy_policy' => 'https://studio.example/datenschutz', 'terms_and_conditions' => 'https://studio.example/agb'],
+            array_column($data['legal_urls'], 'url', 'type')
+        );
+        $this->assertSame('Allgemeine Geschäftsbedingungen', collect($data['legal_urls'])->firstWhere('type', 'terms_and_conditions')['label']);
+
+        // Members are not part of it, and a token without plans.read gets nothing.
+        $this->assertStringNotContainsString('@example.org', json_encode($data));
+        $this->agent($this->issue(['stats.read']))->getJson($this->url('settings'))->assertStatus(403);
     }
 
     // --- reading --------------------------------------------------------
