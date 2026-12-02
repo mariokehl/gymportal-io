@@ -33,7 +33,9 @@ paths:
   /health:
     get: { summary: Gym and abilities of the token, plus until when the gym has access (access.trial_ends_at, access.subscription_ends_at), responses: { '200': { $ref: '#/components/responses/Ok' }, '401': { $ref: '#/components/responses/Unauthenticated' } } }
   /plans:
-    get: { summary: Active plans, x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get: { summary: "Active plans with promotional phases (discount_phases) and add-ons", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /settings:
+    get: { summary: "Payment methods the gym accepts and links to its legal texts (no provider credentials)", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
   /members:
     get:
       summary: Search members
