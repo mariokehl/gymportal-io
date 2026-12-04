@@ -6,6 +6,8 @@ use App\Models\Gym;
 use App\Models\GymBeInIntegration;
 use App\Models\Member;
 use App\Models\MemberAccessConfig;
+use App\Models\Membership;
+use App\Models\MembershipPlan;
 use App\Services\BeIn\BeInQrCodeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -42,6 +44,11 @@ class BeInQrCodeTest extends TestCase
 
         $member = Member::factory()->create(array_merge(['gym_id' => $gym->id], $memberOverrides));
         MemberAccessConfig::factory()->create(['member_id' => $member->id, 'qr_code_enabled' => true]);
+        Membership::factory()->create([
+            'member_id' => $member->id,
+            'membership_plan_id' => MembershipPlan::factory()->create(['gym_id' => $gym->id])->id,
+            'start_date' => now()->subMonth()->toDateString(),
+        ]);
         $token = $member->createToken('full', ['member-pwa', 'full'])->plainTextToken;
 
         return [$gym, $member, $token];
@@ -160,6 +167,50 @@ class BeInQrCodeTest extends TestCase
         $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertForbidden();
 
         Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_member_without_membership_gets_no_code(): void
+    {
+        $this->fakeBeIn();
+        [, $member, $token] = $this->memberOfBeInGym();
+        $member->memberships()->delete();
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertForbidden();
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_member_whose_membership_starts_tomorrow_gets_no_code(): void
+    {
+        $this->fakeBeIn();
+        [, $member, $token] = $this->memberOfBeInGym();
+        $member->memberships()->update(['start_date' => now()->addDay()->toDateString()]);
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertForbidden();
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_member_whose_membership_starts_today_gets_a_code(): void
+    {
+        $this->fakeBeIn();
+        [, $member, $token] = $this->memberOfBeInGym();
+        $member->memberships()->update(['start_date' => now()->toDateString()]);
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
+    }
+
+    #[Test]
+    public function a_guest_without_membership_gets_a_code(): void
+    {
+        $this->fakeBeIn();
+        [, $member, $token] = $this->memberOfBeInGym(['guest_access' => true]);
+        $member->memberships()->delete();
+
+        $this->withToken($token)->getJson('/api/pwa/member/qr-code')->assertOk();
     }
 
     #[Test]
