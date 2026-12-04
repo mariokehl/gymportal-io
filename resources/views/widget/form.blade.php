@@ -225,4 +225,6 @@
 
         <button id="next-button" class="next-btn">Weiter</button>
     </form>
+
+    @include('widget.partials.powered-by')
 </div>

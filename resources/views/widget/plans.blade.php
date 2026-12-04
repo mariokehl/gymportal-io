@@ -181,4 +181,6 @@
     </div>
 
     <button id="next-button" class="next-btn" disabled>Weiter</button>
+
+    @include('widget.partials.powered-by')
 </div>

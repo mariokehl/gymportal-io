@@ -561,6 +561,36 @@
     cursor: not-allowed;
 }
 
+/* "powered by gymportal.io" attribution below the primary action */
+.powered-by {
+    display: flex;
+    justify-content: center;
+    margin-top: 16px;
+}
+
+.powered-by-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #9ca3af;
+    font-size: 12px;
+    line-height: 1;
+    text-decoration: none;
+    opacity: 0.85;
+    transition: opacity 0.2s;
+}
+
+.powered-by-link:hover,
+.powered-by-link:focus-visible {
+    opacity: 1;
+}
+
+.powered-by-logo {
+    display: block;
+    height: 14px;
+    width: auto;
+}
+
 .form-header {
     margin-bottom: 30px;
 }
