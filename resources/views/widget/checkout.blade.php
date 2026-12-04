@@ -315,4 +315,6 @@
     <div class="purchase-section">
         <button class="purchase-btn">Zahlungspflichtig bestellen</button>
     </div>
+
+    @include('widget.partials.powered-by')
 </div>
