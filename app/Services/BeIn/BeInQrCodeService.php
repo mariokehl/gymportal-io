@@ -227,10 +227,28 @@ class BeInQrCodeService
             throw new BeInAccessDeniedException('Member is not active.');
         }
 
+        // Guests (status extern or guest access) enter without a contract.
+        if (! $member->isExtern() && ! $member->hasGuestAccess() && ! $this->hasStartedMembership($member)) {
+            throw new BeInAccessDeniedException('Member has no membership that has started.');
+        }
+
         $config = $member->accessConfig;
 
         if ($config && ! $config->hasValidQrCode()) {
             throw new BeInAccessDeniedException('QR code is disabled or invalidated.');
         }
+    }
+
+    /**
+     * activeMembership() falls back to a membership that has not started
+     * yet, so the start date is checked here as well.
+     */
+    private function hasStartedMembership(Member $member): bool
+    {
+        $membership = $member->activeMembership();
+
+        return $membership !== null
+            && $membership->start_date !== null
+            && $membership->start_date->lte(today());
     }
 }
