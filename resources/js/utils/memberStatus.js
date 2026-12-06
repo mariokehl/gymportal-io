@@ -6,60 +6,62 @@ import {
 } from '@lucide/vue'
 import { formatDate, formatDateTime, formatTime, formatRelativeTime } from './formatters'
 
+// Labels and colors come from the backend (App\Enums\MemberStatus) via a
+// generated file; regenerate it with `ddev artisan gpio:export-enums`.
+import memberStatuses from '@/generated/memberStatuses.json'
+
 /**
- * Status-Konfiguration mit allen relevanten Daten
+ * Presentation-only settings per status (badge classes, icon, short hint for
+ * the status menu). Every backend status needs an entry here; a Vitest test
+ * enforces that.
  */
-export const statusConfig = {
+export const statusPresentation = {
   active: {
-    label: 'Aktiv',
-    color: 'green',
     classes: 'bg-success-soft text-success',
     icon: UserCheck,
     description: 'Vollzugriff auf alle Dienste'
   },
   inactive: {
-    label: 'Inaktiv',
-    color: 'gray',
     classes: 'bg-fill text-ink-secondary',
     icon: UserX,
     description: 'Kein Zugriff, keine laufenden Kosten'
   },
   paused: {
-    label: 'Pausiert',
-    color: 'yellow',
     classes: 'bg-warning-soft text-warning',
     icon: Pause,
     description: 'Temporär ausgesetzt'
   },
   pending: {
-    label: 'Ausstehend',
-    color: 'orange',
     classes: 'bg-orange-100 text-orange-700',
     icon: Clock,
     description: 'Wartet auf Aktivierung'
   },
   overdue: {
-    label: 'Überfällig',
-    color: 'red',
     classes: 'bg-danger-soft text-danger',
     icon: AlertTriangle,
     description: 'Zahlungen ausstehend'
   },
   blocked: {
-    label: 'Gesperrt',
-    color: 'black',
     classes: 'bg-inverse text-white',
     icon: ShieldX,
     description: 'Mitglied ist gesperrt'
   },
   extern: {
-    label: 'Extern',
-    color: 'blue',
     classes: 'bg-info-soft text-info',
     icon: UserRound,
     description: 'Laufkunde, kein reguläres Mitglied'
   }
 }
+
+/**
+ * Status-Konfiguration mit allen relevanten Daten, in Backend-Reihenfolge
+ */
+export const statusConfig = Object.fromEntries(
+  Object.entries(memberStatuses).map(([value, { label, color }]) => [
+    value,
+    { label, color, ...statusPresentation[value] }
+  ])
+)
 
 /**
  * Gibt den lokalisierten Text für einen Status zurück

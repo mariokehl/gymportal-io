@@ -1,0 +1,18 @@
+{
+    "pending": {
+        "label": "Ausstehend",
+        "color": "yellow"
+    },
+    "processing": {
+        "label": "In Bearbeitung",
+        "color": "blue"
+    },
+    "refunded": {
+        "label": "Erstattet",
+        "color": "green"
+    },
+    "failed": {
+        "label": "Fehlgeschlagen",
+        "color": "red"
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Finances\FinanceIndexRequest;
 use App\Models\Gym;
@@ -98,14 +99,14 @@ class FinancesController extends Controller
         $payments = $query->paginate($perPage)->withQueryString();
 
         // Get filter options
-        $statusOptions = [
-            'pending' => 'Ausstehend',
-            'paid' => 'Bezahlt',
-            'failed' => 'Fehlgeschlagen',
-            'chargeback' => 'Rückbuchung',
-            'refunded' => 'Erstattet',
-            'expired' => 'Verfallen',
-        ];
+        $statusOptions = PaymentStatus::labels([
+            PaymentStatus::Pending,
+            PaymentStatus::Paid,
+            PaymentStatus::Failed,
+            PaymentStatus::Chargeback,
+            PaymentStatus::Refunded,
+            PaymentStatus::Expired,
+        ]);
 
         $paymentMethodOptions = array_map(fn ($method) => $method['name'], Auth::user()->currentGym->payment_methods_config ?? []);
 

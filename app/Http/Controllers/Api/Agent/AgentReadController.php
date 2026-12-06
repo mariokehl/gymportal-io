@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Agent;
 
+use App\Enums\MemberStatus;
 use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\GymScanner;
@@ -240,7 +241,7 @@ class AgentReadController extends AgentController
         if (! $member->isActive() && ! $member->isExtern()) {
             $blockers[] = [
                 'code' => 'member_not_active',
-                'detail' => 'Member status is "'.$member->status.'" ('.(Member::STATUS_LABELS[$member->status] ?? $member->status).').',
+                'detail' => 'Member status is "'.$member->status.'" ('.MemberStatus::labelFor($member->status).').',
             ];
         }
 

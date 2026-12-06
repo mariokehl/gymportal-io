@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\MembershipStatus;
 use App\Http\Controllers\Controller;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
@@ -598,16 +599,7 @@ class MembershipController extends Controller
 
             DB::commit();
 
-            $statusLabels = [
-                'active' => 'Aktiv',
-                'paused' => 'Pausiert',
-                'cancelled' => 'Gekündigt',
-                'expired' => 'Abgelaufen',
-                'pending' => 'Ausstehend',
-                'withdrawn' => 'Widerrufen',
-            ];
-
-            return back()->with('success', 'Der Mitgliedschafts-Status wurde auf "'.($statusLabels[$newStatus] ?? $newStatus).'" geändert.');
+            return back()->with('success', 'Der Mitgliedschafts-Status wurde auf "'.MembershipStatus::labelFor($newStatus).'" geändert.');
         } catch (\Exception $e) {
             DB::rollBack();
 

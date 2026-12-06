@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MemberStatus;
 use App\Http\Controllers\Pwa\MemberController;
 use App\Services\CreditLedgerService;
 use Carbon\Carbon;
@@ -26,16 +27,6 @@ class Member extends Authenticatable
      * niemals angeschrieben werden.
      */
     public const SYNTHETIC_EMAIL_DOMAIN = '@import.local';
-
-    public const STATUS_LABELS = [
-        'active' => 'Aktiv',
-        'inactive' => 'Inaktiv',
-        'paused' => 'Pausiert',
-        'overdue' => 'Überfällig',
-        'pending' => 'Ausstehend',
-        'blocked' => 'Gesperrt',
-        'extern' => 'Extern',
-    ];
 
     /**
      * Correlated subquery of the open items (OPOS) of a member: the total of
@@ -666,34 +657,17 @@ class Member extends Authenticatable
     // Erweiterte Status-Attribute
     public function getStatusTextAttribute()
     {
-        return self::STATUS_LABELS[$this->status] ?? $this->status;
+        return MemberStatus::labelFor($this->status);
     }
 
     public function getStatusColorAttribute()
     {
-        return [
-            'active' => 'green',
-            'inactive' => 'gray',
-            'paused' => 'yellow',
-            'overdue' => 'red',
-            'pending' => 'orange',
-            'blocked' => 'black',
-            'extern' => 'blue',
-        ][$this->status] ?? 'gray';
+        return MemberStatus::colorFor($this->status);
     }
 
     public function getStatusDescriptionAttribute(): string
     {
-        return match ($this->status) {
-            'active' => 'Mitgliedschaft ist aktiv und alle Dienste verfügbar',
-            'inactive' => 'Mitgliedschaft ist inaktiv',
-            'paused' => 'Mitgliedschaft ist temporär pausiert',
-            'overdue' => 'Zahlung ist überfällig',
-            'pending' => 'Mitgliedschaft wartet auf Aktivierung (z.B. Zahlungsbestätigung oder SEPA-Mandat)',
-            'blocked' => 'Mitglied ist gesperrt (Sperrliste)',
-            'extern' => 'Laufkunde, kein reguläres Mitglied',
-            default => 'Unbekannter Status'
-        };
+        return MemberStatus::tryFrom((string) $this->status)?->description() ?? 'Unbekannter Status';
     }
 
     // Bestehende Methoden bleiben unverändert

@@ -1,0 +1,30 @@
+{
+    "active": {
+        "label": "Aktiv",
+        "color": "green"
+    },
+    "inactive": {
+        "label": "Inaktiv",
+        "color": "gray"
+    },
+    "paused": {
+        "label": "Pausiert",
+        "color": "yellow"
+    },
+    "overdue": {
+        "label": "Überfällig",
+        "color": "red"
+    },
+    "pending": {
+        "label": "Ausstehend",
+        "color": "orange"
+    },
+    "blocked": {
+        "label": "Gesperrt",
+        "color": "black"
+    },
+    "extern": {
+        "label": "Extern",
+        "color": "blue"
+    }
+}

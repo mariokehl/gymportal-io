@@ -1,0 +1,42 @@
+{
+    "pending": {
+        "label": "Ausstehend",
+        "color": "yellow"
+    },
+    "paid": {
+        "label": "Bezahlt",
+        "color": "green"
+    },
+    "completed": {
+        "label": "Bezahlt",
+        "color": "green"
+    },
+    "failed": {
+        "label": "Fehlgeschlagen",
+        "color": "red"
+    },
+    "refunded": {
+        "label": "Erstattet",
+        "color": "blue"
+    },
+    "partially_refunded": {
+        "label": "Teilweise erstattet",
+        "color": "blue"
+    },
+    "chargeback": {
+        "label": "Rückbuchung",
+        "color": "red"
+    },
+    "expired": {
+        "label": "Verfallen",
+        "color": "gray"
+    },
+    "canceled": {
+        "label": "Abgebrochen",
+        "color": "red"
+    },
+    "unknown": {
+        "label": "Unbekannt",
+        "color": "gray"
+    }
+}

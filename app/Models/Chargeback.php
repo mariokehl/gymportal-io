@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ChargebackStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -37,27 +38,17 @@ class Chargeback extends Model
 
     public function getStatusTextAttribute()
     {
-        return [
-            'received' => 'Eingegangen',
-            'accepted' => 'Akzeptiert',
-            'disputed' => 'Angefochten',
-            'reversed' => 'Rückgängig gemacht',
-        ][$this->status] ?? $this->status;
+        return ChargebackStatus::labelFor($this->status);
     }
 
     public function getStatusColorAttribute()
     {
-        return [
-            'received' => 'red',
-            'accepted' => 'gray',
-            'disputed' => 'yellow',
-            'reversed' => 'green',
-        ][$this->status] ?? 'gray';
+        return ChargebackStatus::colorFor($this->status);
     }
 
     public function getFormattedAmountAttribute()
     {
-        return number_format($this->amount, 2, ',', '.') . ' €';
+        return number_format($this->amount, 2, ',', '.').' €';
     }
 
     public function scopeReceived($query)

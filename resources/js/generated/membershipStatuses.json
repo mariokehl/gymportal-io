@@ -1,0 +1,26 @@
+{
+    "active": {
+        "label": "Aktiv",
+        "color": "green"
+    },
+    "paused": {
+        "label": "Pausiert",
+        "color": "yellow"
+    },
+    "cancelled": {
+        "label": "Gekündigt",
+        "color": "red"
+    },
+    "expired": {
+        "label": "Abgelaufen",
+        "color": "gray"
+    },
+    "pending": {
+        "label": "Ausstehend",
+        "color": "orange"
+    },
+    "withdrawn": {
+        "label": "Widerrufen",
+        "color": "purple"
+    }
+}
