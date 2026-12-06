@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\Aggregator;
+use App\Enums\MemberStatus;
 use App\Models\Addon;
 use App\Models\Gym;
 use App\Models\Member;
@@ -67,7 +68,7 @@ class MemberFilterFields
                 fn (Builder $query, array $condition) => $condition['op'] === 'any'
                     ? $query->whereIn('members.status', $condition['values'])
                     : $query->whereNotIn('members.status', $condition['values']),
-                options: Member::STATUS_LABELS,
+                options: MemberStatus::labels(),
             ),
             new FilterField('salutation', 'Mitglied', 'Anrede', FilterType::Enum,
                 fn (Builder $query, array $condition) => $condition['op'] === 'any'

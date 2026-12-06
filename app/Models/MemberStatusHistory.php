@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MemberStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -93,7 +94,7 @@ class MemberStatusHistory extends Model
      */
     private function getStatusText(string $status): string
     {
-        return Member::STATUS_LABELS[$status] ?? $status;
+        return MemberStatus::labelFor($status);
     }
 
     /**

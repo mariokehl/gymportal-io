@@ -2,7 +2,7 @@
 
 namespace Tests\Unit\Models;
 
-use App\Models\Member;
+use App\Enums\MemberStatus;
 use App\Models\MemberStatusHistory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -12,23 +12,26 @@ class MemberStatusHistoryTest extends TestCase
 {
     #[Test]
     #[DataProvider('statusProvider')]
-    public function status_texts_use_the_member_status_labels(string $status): void
+    public function status_texts_use_the_member_status_labels(MemberStatus $status): void
     {
         $history = new MemberStatusHistory([
-            'old_status' => $status,
-            'new_status' => $status,
+            'old_status' => $status->value,
+            'new_status' => $status->value,
         ]);
 
-        $this->assertSame(Member::STATUS_LABELS[$status], $history->old_status_text);
-        $this->assertSame(Member::STATUS_LABELS[$status], $history->new_status_text);
+        $this->assertSame($status->label(), $history->old_status_text);
+        $this->assertSame($status->label(), $history->new_status_text);
     }
 
     public static function statusProvider(): array
     {
-        return array_map(fn (string $status) => [$status], array_combine(
-            array_keys(Member::STATUS_LABELS),
-            array_keys(Member::STATUS_LABELS),
-        ));
+        $cases = [];
+
+        foreach (MemberStatus::cases() as $status) {
+            $cases[$status->value] = [$status];
+        }
+
+        return $cases;
     }
 
     #[Test]
