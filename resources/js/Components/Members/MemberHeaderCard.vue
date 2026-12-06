@@ -37,21 +37,14 @@
             <p v-else class="text-sm text-ink-muted mt-1">Mitgliedsnummer: #{{ member.member_number }}</p>
 
             <div class="mt-2.5 flex items-center gap-2 flex-wrap">
-              <!-- Edit mode: editable status component -->
+              <!-- Status is changed directly (own request), so it stays editable
+                   outside of edit mode as well -->
               <MemberStatusEditor
-                v-if="editMode"
                 :member="member"
                 :status="member.status"
                 @status-changed="$emit('status-changed', $event)"
                 @status-changing="$emit('status-changing', $event)"
                 @block="$emit('block')"
-              />
-
-              <!-- View mode: read-only badge -->
-              <MemberStatusBadge
-                v-else
-                :status="member.status"
-                :show-icon="true"
               />
 
               <!-- Corporate fitness aggregator -->
@@ -371,7 +364,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Link } from '@inertiajs/vue3'
 import { Plus, Edit, ShieldX, Check, AlertTriangle, Trash2, Wallet, MoreVertical, LogIn, LogOut } from '@lucide/vue'
 import MemberAvatar from '@/Components/MemberAvatar.vue'
-import MemberStatusBadge from '@/Components/MemberStatusBadge.vue'
 import AggregatorBadge from '@/Components/Aggregators/AggregatorBadge.vue'
 import MemberStatusEditor from '@/Components/MemberStatusEditor.vue'
 import MemberNumberInput from '@/Components/MemberNumberInput.vue'
