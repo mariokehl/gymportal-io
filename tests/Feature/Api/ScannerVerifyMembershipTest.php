@@ -508,7 +508,7 @@ class ScannerVerifyMembershipTest extends TestCase
         $this->scanQr($member)->assertStatus(403);
 
         $this->assertSame(
-            'Mitglied ist nicht aktiv (Status: paused)',
+            'Mitglied ist nicht aktiv (Status: Pausiert)',
             ScannerAccessLog::where('member_id', $member->id)->value('denial_reason')
         );
     }
