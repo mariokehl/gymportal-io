@@ -93,13 +93,7 @@ class MemberStatusHistory extends Model
      */
     private function getStatusText(string $status): string
     {
-        return [
-            'active' => 'Aktiv',
-            'inactive' => 'Inaktiv',
-            'paused' => 'Pausiert',
-            'overdue' => 'Überfällig',
-            'pending' => 'Ausstehend',
-        ][$status] ?? $status;
+        return Member::STATUS_LABELS[$status] ?? $status;
     }
 
     /**
