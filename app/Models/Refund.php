@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\RefundStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -46,22 +47,12 @@ class Refund extends Model
 
     public function getStatusTextAttribute()
     {
-        return [
-            'pending' => 'Ausstehend',
-            'processing' => 'In Bearbeitung',
-            'refunded' => 'Erstattet',
-            'failed' => 'Fehlgeschlagen',
-        ][$this->status] ?? $this->status;
+        return RefundStatus::labelFor($this->status);
     }
 
     public function getStatusColorAttribute()
     {
-        return [
-            'pending' => 'yellow',
-            'processing' => 'blue',
-            'refunded' => 'green',
-            'failed' => 'red',
-        ][$this->status] ?? 'gray';
+        return RefundStatus::colorFor($this->status);
     }
 
     public function getFormattedAmountAttribute()

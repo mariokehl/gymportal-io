@@ -1,0 +1,18 @@
+{
+    "received": {
+        "label": "Eingegangen",
+        "color": "red"
+    },
+    "accepted": {
+        "label": "Akzeptiert",
+        "color": "gray"
+    },
+    "disputed": {
+        "label": "Angefochten",
+        "color": "yellow"
+    },
+    "reversed": {
+        "label": "Rückgängig gemacht",
+        "color": "green"
+    }
+}

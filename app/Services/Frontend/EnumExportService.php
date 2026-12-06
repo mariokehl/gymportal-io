@@ -2,7 +2,11 @@
 
 namespace App\Services\Frontend;
 
+use App\Enums\ChargebackStatus;
+use App\Enums\MembershipStatus;
 use App\Enums\MemberStatus;
+use App\Enums\PaymentStatus;
+use App\Enums\RefundStatus;
 
 /**
  * Builds the JSON files that mirror backend enums for the frontend, so labels
@@ -11,32 +15,31 @@ use App\Enums\MemberStatus;
 class EnumExportService
 {
     /**
+     * Target file name in resources/js/generated => enum class using
+     * App\Enums\Concerns\HasStatusLabels.
+     */
+    private const EXPORTS = [
+        'memberStatuses.json' => MemberStatus::class,
+        'membershipStatuses.json' => MembershipStatus::class,
+        'paymentStatuses.json' => PaymentStatus::class,
+        'chargebackStatuses.json' => ChargebackStatus::class,
+        'refundStatuses.json' => RefundStatus::class,
+    ];
+
+    /**
      * Target path (relative to the project root) => file contents.
      *
      * @return array<string, string>
      */
     public function files(): array
     {
-        return [
-            'resources/js/generated/memberStatuses.json' => $this->encode($this->memberStatuses()),
-        ];
-    }
+        $files = [];
 
-    /**
-     * @return array<string, array{label: string, color: string}>
-     */
-    private function memberStatuses(): array
-    {
-        $statuses = [];
-
-        foreach (MemberStatus::cases() as $status) {
-            $statuses[$status->value] = [
-                'label' => $status->label(),
-                'color' => $status->color(),
-            ];
+        foreach (self::EXPORTS as $file => $enum) {
+            $files['resources/js/generated/'.$file] = $this->encode($enum::toFrontend());
         }
 
-        return $statuses;
+        return $files;
     }
 
     private function encode(array $data): string

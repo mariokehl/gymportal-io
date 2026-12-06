@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MembershipStatus;
 use App\Events\MembershipActivated;
 use App\Services\MembershipDiscountService;
 use Carbon\Carbon;
@@ -188,26 +189,12 @@ class Membership extends Model
 
     public function getStatusTextAttribute()
     {
-        return [
-            'active' => 'Aktiv',
-            'paused' => 'Pausiert',
-            'cancelled' => 'Gekündigt',
-            'expired' => 'Abgelaufen',
-            'pending' => 'Ausstehend',
-            'withdrawn' => 'Widerrufen',
-        ][$this->status] ?? $this->status;
+        return MembershipStatus::labelFor($this->status);
     }
 
     public function getStatusColorAttribute()
     {
-        return [
-            'active' => 'green',
-            'paused' => 'yellow',
-            'cancelled' => 'red',
-            'expired' => 'gray',
-            'pending' => 'orange',
-            'withdrawn' => 'purple',
-        ][$this->status] ?? 'gray';
+        return MembershipStatus::colorFor($this->status);
     }
 
     public function getDurationInMonthsAttribute()

@@ -662,7 +662,7 @@ class Member extends Authenticatable
 
     public function getStatusColorAttribute()
     {
-        return MemberStatus::tryFrom((string) $this->status)?->color() ?? 'gray';
+        return MemberStatus::colorFor($this->status);
     }
 
     public function getStatusDescriptionAttribute(): string

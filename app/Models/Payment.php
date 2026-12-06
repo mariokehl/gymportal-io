@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentStatus;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -148,33 +149,12 @@ class Payment extends Model
 
     public function getStatusTextAttribute()
     {
-        return [
-            'pending' => 'Ausstehend',
-            'paid' => 'Bezahlt',
-            'failed' => 'Fehlgeschlagen',
-            'refunded' => 'Erstattet',
-            'partially_refunded' => 'Teilweise erstattet',
-            'chargeback' => 'Rückbuchung',
-            'expired' => 'Verfallen',
-            'canceled' => 'Abgebrochen',
-            'completed' => 'Bezahlt',
-            'unknown' => 'Unbekannt',
-        ][$this->status] ?? $this->status;
+        return PaymentStatus::labelFor($this->status);
     }
 
     public function getStatusColorAttribute()
     {
-        return [
-            'pending' => 'yellow',
-            'paid' => 'green',
-            'failed' => 'red',
-            'refunded' => 'blue',
-            'partially_refunded' => 'blue',
-            'chargeback' => 'red',
-            'expired' => 'gray',
-            'canceled' => 'red',
-            'completed' => 'green',
-        ][$this->status] ?? 'gray';
+        return PaymentStatus::colorFor($this->status);
     }
 
     public function getFormattedAmountAttribute()
