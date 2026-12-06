@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\MemberStatus;
 use App\Http\Controllers\Controller;
 use App\Models\CheckIn;
 use App\Models\Gym;
@@ -157,7 +158,7 @@ class ScannerController extends Controller
                     $member->id,
                     $scanType,
                     false,
-                    'Mitglied ist nicht aktiv (Status: '.$member->status.')',
+                    'Mitglied ist nicht aktiv (Status: '.MemberStatus::labelFor($member->status).')',
                     $nfcCardId,
                     $member->gym_id
                 );
