@@ -3,14 +3,14 @@
 namespace App\Mail;
 
 use App\Mail\Contracts\MemberMail;
+use App\Models\Gym;
 use App\Models\Member;
 use App\Models\Membership;
-use App\Models\Gym;
 use App\Services\EmailTemplateService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Address;
+use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
@@ -36,7 +36,7 @@ class WithdrawalConfirmationMail extends Mailable implements MemberMail
 
     public function envelope(): Envelope
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         // Try to get rendered template
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
@@ -48,7 +48,7 @@ class WithdrawalConfirmationMail extends Mailable implements MemberMail
 
         $subject = $renderedTemplate
             ? $renderedTemplate['subject']
-            : "Eingangsbestätigung Ihres Widerrufs - Vertrag #{$this->membership->id}";
+            : "Eingangsbestätigung deines Widerrufs - Vertrag #{$this->membership->id}";
 
         return new Envelope(
             replyTo: [
@@ -60,7 +60,7 @@ class WithdrawalConfirmationMail extends Mailable implements MemberMail
 
     public function content(): Content
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         // Try to get rendered template
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
@@ -101,6 +101,7 @@ class WithdrawalConfirmationMail extends Mailable implements MemberMail
     public function withAdditionalData(array $data): self
     {
         $this->additionalData = array_merge($this->additionalData, $data);
+
         return $this;
     }
 }

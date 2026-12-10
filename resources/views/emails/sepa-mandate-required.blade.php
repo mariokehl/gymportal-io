@@ -8,11 +8,11 @@
     </h1>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Liebe/r {{ $member->first_name }},
+        Hallo {{ $member->first_name }},
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        f&uuml;r die Abbuchung Ihres Mitgliedsbeitrags bei <strong style="color: #2d3748;">{{ $gym->name }}</strong> ben&ouml;tigen wir ein unterzeichnetes SEPA-Lastschriftmandat.
+        f&uuml;r die Abbuchung deines Mitgliedsbeitrags bei <strong style="color: #2d3748;">{{ $gym->name }}</strong> ben&ouml;tigen wir ein unterzeichnetes SEPA-Lastschriftmandat.
     </p>
 
     {{-- Mandate Info --}}
@@ -32,14 +32,14 @@
         <tr>
             <td style="padding: 15px 20px; background-color: #fffff0; border: 1px solid #fefcbf; border-radius: 5px;">
                 <p style="margin: 0; color: #975a16; font-size: 14px;">
-                    <strong>Wichtig:</strong> Bitte senden Sie das unterzeichnete Mandat bis sp&auml;testens <strong>{{ $deadline }}</strong> an uns zur&uuml;ck, damit wir die Beitr&auml;ge wie vereinbart abbuchen k&ouml;nnen.
+                    <strong>Wichtig:</strong> Bitte sende das unterzeichnete Mandat bis sp&auml;testens <strong>{{ $deadline }}</strong> an uns zur&uuml;ck, damit wir die Beitr&auml;ge wie vereinbart abbuchen k&ouml;nnen.
                 </p>
             </td>
         </tr>
     </table>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Das SEPA-Lastschriftmandat finden Sie als PDF im Anhang dieser E-Mail. Bitte drucken Sie es aus, unterschreiben Sie es und senden Sie es an uns zur&uuml;ck.
+        Das SEPA-Lastschriftmandat findest du als PDF im Anhang dieser E-Mail. Bitte drucke es aus, unterschreibe es und sende es an uns zur&uuml;ck.
     </p>
 
     @if($gym->phone || $gym->email)
@@ -50,7 +50,7 @@
                         Fragen?
                     </p>
                     <p style="margin: 0; color: #718096; font-size: 14px;">
-                        Kontaktieren Sie uns:
+                        Kontaktiere uns:
                         @if($gym->phone)
                             <br>Telefon: <strong style="color: #2d3748;">{{ $gym->phone }}</strong>
                         @endif
@@ -65,6 +65,6 @@
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
         Sportliche Gr&uuml;&szlig;e<br>
-        Ihr {{ $gym->name }} Team
+        Dein {{ $gym->name }} Team
     </p>
 @endsection

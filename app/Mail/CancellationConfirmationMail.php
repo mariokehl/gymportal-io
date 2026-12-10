@@ -3,14 +3,14 @@
 namespace App\Mail;
 
 use App\Mail\Contracts\MemberMail;
+use App\Models\Gym;
 use App\Models\Member;
 use App\Models\Membership;
-use App\Models\Gym;
 use App\Services\EmailTemplateService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Address;
+use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
@@ -27,7 +27,7 @@ class CancellationConfirmationMail extends Mailable implements MemberMail
 
     public function envelope(): Envelope
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         // Try to get rendered template
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
@@ -39,7 +39,7 @@ class CancellationConfirmationMail extends Mailable implements MemberMail
 
         $subject = $renderedTemplate
             ? $renderedTemplate['subject']
-            : "Bestätigung Ihrer Kündigung - {$this->gym->name}";
+            : "Bestätigung deiner Kündigung - {$this->gym->name}";
 
         return new Envelope(
             replyTo: [
@@ -51,7 +51,7 @@ class CancellationConfirmationMail extends Mailable implements MemberMail
 
     public function content(): Content
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         // Try to get rendered template
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
@@ -102,6 +102,7 @@ class CancellationConfirmationMail extends Mailable implements MemberMail
     public function withAdditionalData(array $data): self
     {
         $this->additionalData = array_merge($this->additionalData, $data);
+
         return $this;
     }
 
@@ -111,6 +112,7 @@ class CancellationConfirmationMail extends Mailable implements MemberMail
     public function withPlaceholders(array $placeholders): self
     {
         $this->additionalData = array_merge($this->additionalData, $placeholders);
+
         return $this;
     }
 }

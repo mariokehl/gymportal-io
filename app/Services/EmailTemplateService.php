@@ -325,11 +325,11 @@ class EmailTemplateService
             ],
             'login_code' => [
                 'name' => 'Anmeldecode',
-                'subject' => 'Ihr Anmeldecode für [Fitnessstudio-Name]',
+                'subject' => 'Dein Anmeldecode für [Fitnessstudio-Name]',
                 'body' => '
                     <p>Hallo [Vorname],</p>
 
-                    <p>Sie haben einen Anmeldecode für den Zugang zum [Fitnessstudio-Name] Mitglieder-Portal angefordert.</p>
+                    <p>Du hast einen Anmeldecode für den Zugang zum [Fitnessstudio-Name] Mitglieder-Portal angefordert.</p>
 
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 30px 0;">
                         <tr>
@@ -348,11 +348,11 @@ class EmailTemplateService
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 25px 0;">
                         <tr>
                             <td style="padding: 15px 20px; background-color: #f8fafc; border-left: 4px solid #3490dc;">
-                                <p style="margin: 0 0 10px; color: #2d3748; font-size: 14px; font-weight: bold;">So melden Sie sich an:</p>
+                                <p style="margin: 0 0 10px; color: #2d3748; font-size: 14px; font-weight: bold;">So meldest du dich an:</p>
                                 <table cellpadding="0" cellspacing="0" role="presentation">
-                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">1.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Öffnen Sie die Mitglieder-App oder Website</td></tr>
-                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">2.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Geben Sie diesen 6-stelligen Code ein</td></tr>
-                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">3.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Klicken Sie auf &quot;Anmelden&quot;</td></tr>
+                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">1.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Öffne die Mitglieder-App oder Website</td></tr>
+                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">2.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Gib diesen 6-stelligen Code ein</td></tr>
+                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">3.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Klicke auf &quot;Anmelden&quot;</td></tr>
                                 </table>
                             </td>
                         </tr>
@@ -365,16 +365,16 @@ class EmailTemplateService
                                 <table cellpadding="0" cellspacing="0" role="presentation">
                                     <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Dieser Code ist nur <strong>wenige Minuten</strong> gültig</td></tr>
                                     <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Der Code kann nur <strong>einmal</strong> verwendet werden</td></tr>
-                                    <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Teilen Sie den Code <strong>niemals</strong> mit anderen</td></tr>
+                                    <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Teile den Code <strong>niemals</strong> mit anderen</td></tr>
                                 </table>
                             </td>
                         </tr>
                     </table>
 
-                    <p style="color: #718096; font-size: 14px; line-height: 1.5em;">Falls Sie diesen Code nicht angefordert haben, ignorieren Sie diese E-Mail.</p>
+                    <p style="color: #718096; font-size: 14px; line-height: 1.5em;">Falls du diesen Code nicht angefordert hast, ignoriere diese E-Mail einfach.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'member_app_access' => [
