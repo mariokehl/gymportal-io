@@ -74,44 +74,44 @@ class EmailTemplateService
                 'name' => 'Willkommens-E-Mail',
                 'subject' => 'Herzlich willkommen bei [Fitnessstudio-Name]!',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>herzlich willkommen bei <strong>[Fitnessstudio-Name]</strong>! Wir freuen uns sehr, Sie als neues Mitglied in unserer Community begrüßen zu dürfen.</p>
+                    <p>herzlich willkommen bei <strong>[Fitnessstudio-Name]</strong>! Wir freuen uns sehr, dich als neues Mitglied in unserer Community begrüßen zu dürfen.</p>
 
-                    <h2>Ihre Mitgliedschaft ist ab sofort aktiv</h2>
-                    <p>Ihre Online-Anmeldung wurde erfolgreich verarbeitet. Sie können ab heute unser Fitnessstudio nutzen!</p>
+                    <h2>Deine Mitgliedschaft ist ab sofort aktiv</h2>
+                    <p>Deine Online-Anmeldung wurde erfolgreich verarbeitet. Du kannst ab heute unser Fitnessstudio nutzen!</p>
 
-                    <p><strong>Zugang zum Studio:</strong> Den Zugang erhalten Sie ganz einfach über den QR-Code in Ihrem persönlichen Mitgliederbereich.</p>
+                    <p><strong>Zugang zum Studio:</strong> Den Zugang erhältst du ganz einfach über den QR-Code in deinem persönlichen Mitgliederbereich.</p>
 
-                    <h2>Ihr Mitgliederbereich</h2>
-                    <p>Loggen Sie sich jetzt in Ihren persönlichen Mitgliederbereich ein:<br>
+                    <h2>Dein Mitgliederbereich</h2>
+                    <p>Logge dich jetzt in deinen persönlichen Mitgliederbereich ein:<br>
                     <strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
 
-                    <p>Hier finden Sie:</p>
+                    <p>Hier findest du:</p>
                     <ul>
-                        <li>Ihren persönlichen QR-Code für den Studiozugang</li>
-                        <li>Ihre Vertrags- und Rechnungsdaten</li>
+                        <li>Deinen persönlichen QR-Code für den Studiozugang</li>
+                        <li>Deine Vertrags- und Rechnungsdaten</li>
                         <li>Buchungsmöglichkeiten für Kurse</li>
                         <li>Aktuelle Informationen und Updates</li>
                     </ul>
 
-                    <p>Bei Fragen stehen wir Ihnen gerne zur Verfügung. Sie erreichen uns telefonisch unter <strong>[Telefon]</strong> oder per E-Mail.</p>
+                    <p>Bei Fragen sind wir gerne für dich da. Du erreichst uns telefonisch unter <strong>[Telefon]</strong> oder per E-Mail.</p>
 
-                    <p>Wir wünschen Ihnen viel Erfolg beim Training und freuen uns auf Ihren ersten Besuch!</p>
+                    <p>Wir wünschen dir viel Erfolg beim Training und freuen uns auf deinen ersten Besuch!</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'confirmation' => [
                 'name' => 'Bestätigungs-E-Mail',
-                'subject' => 'Ihre Anmeldung bei [Fitnessstudio-Name] ist bestätigt',
+                'subject' => 'Deine Anmeldung bei [Fitnessstudio-Name] ist bestätigt',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>vielen Dank für Ihre Anmeldung bei <strong>[Fitnessstudio-Name]</strong>!</p>
+                    <p>vielen Dank für deine Anmeldung bei <strong>[Fitnessstudio-Name]</strong>!</p>
 
-                    <p>Ihre Mitgliedsdaten:</p>
+                    <p>Deine Mitgliedsdaten:</p>
                     <ul>
                         <li><strong>Mitgliedsnummer:</strong> [Mitgliedsnummer]</li>
                         <li><strong>Startdatum:</strong> [Startdatum]</li>
@@ -119,87 +119,87 @@ class EmailTemplateService
                         <li><strong>Monatsbeitrag:</strong> [Monatsbeitrag] EUR</li>
                     </ul>
 
-                    <p>Sie erhalten in Kürze weitere Informationen zur Nutzung unserer Einrichtungen.</p>
+                    <p>Du erhältst in Kürze weitere Informationen zur Nutzung unserer Einrichtungen.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'reminder' => [
                 'name' => 'Erinnerungs-E-Mail',
-                'subject' => 'Wir vermissen Sie - [Fitnessstudio-Name]',
+                'subject' => 'Wir vermissen dich - [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>wir möchten Sie daran erinnern, dass wir Sie schon lange nicht mehr in unserem Studio gesehen haben.</p>
+                    <p>wir möchten dich daran erinnern, dass wir dich schon lange nicht mehr in unserem Studio gesehen haben.</p>
 
-                    <p>Kommen Sie doch wieder vorbei - wir freuen uns auf Sie!</p>
+                    <p>Komm doch wieder vorbei - wir freuen uns auf dich!</p>
 
-                    <p>Öffnungszeiten und weitere Informationen finden Sie auf unserer Website: <a href="[Website]">[Website]</a></p>
+                    <p>Öffnungszeiten und weitere Informationen findest du auf unserer Website: <a href="[Website]">[Website]</a></p>
 
-                    <p>Bei Fragen erreichen Sie uns unter [Telefon].</p>
+                    <p>Bei Fragen erreichst du uns unter [Telefon].</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'cancellation' => [
                 'name' => 'Kündigungs-Bestätigung',
-                'subject' => 'Bestätigung Ihrer Kündigung - [Fitnessstudio-Name]',
+                'subject' => 'Bestätigung deiner Kündigung - [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>wir bestätigen hiermit den Erhalt Ihrer Kündigung.</p>
+                    <p>wir bestätigen hiermit den Erhalt deiner Kündigung.</p>
 
-                    <p><strong>Ihre Kündigung im Überblick:</strong><br>
+                    <p><strong>Deine Kündigung im Überblick:</strong><br>
                     Eingegangen am: [Kuendigungseingang]<br>
                     Vertrag: [Tarif-Name] (Vertragsnummer [Vertragsnummer])<br>
                     Kündigungsgrund: [Kuendigungsgrund]<br>
                     Beendigungszeitpunkt: [Kuendigungstermin]</p>
 
-                    <p>Ihre Mitgliedschaft endet zum <strong>[Kuendigungstermin]</strong>.</p>
+                    <p>Deine Mitgliedschaft endet zum <strong>[Kuendigungstermin]</strong>.</p>
 
-                    <p>Bis zu diesem Datum können Sie selbstverständlich weiterhin alle Einrichtungen nutzen.</p>
+                    <p>Bis zu diesem Datum kannst du selbstverständlich weiterhin alle Einrichtungen nutzen.</p>
 
-                    <p>Wir bedauern Ihre Entscheidung und würden uns freuen, Sie vielleicht in Zukunft wieder bei uns begrüßen zu dürfen.</p>
+                    <p>Wir bedauern deine Entscheidung und würden uns freuen, dich vielleicht in Zukunft wieder bei uns begrüßen zu dürfen.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'invoice' => [
                 'name' => 'Rechnungs-E-Mail',
-                'subject' => 'Ihre Rechnung von [Fitnessstudio-Name]',
+                'subject' => 'Deine Rechnung von [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>anbei erhalten Sie Ihre aktuelle Rechnung über <strong>[Monatsbeitrag] EUR</strong>.</p>
+                    <p>anbei erhältst du deine aktuelle Rechnung über <strong>[Monatsbeitrag] EUR</strong>.</p>
 
-                    <p>Der Betrag wird wie vereinbart von Ihrem Konto abgebucht.</p>
+                    <p>Der Betrag wird wie vereinbart von deinem Konto abgebucht.</p>
 
-                    <p>Bei Fragen zur Rechnung stehen wir Ihnen gerne zur Verfügung.</p>
+                    <p>Bei Fragen zur Rechnung sind wir gerne für dich da.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
 
                     <p>Telefon: [Telefon]<br>
-                    E-Mail: Antworten Sie einfach auf diese E-Mail</p>
+                    E-Mail: Antworte einfach auf diese E-Mail</p>
                 ',
             ],
             'general' => [
                 'name' => 'Allgemeine E-Mail',
                 'subject' => 'Information von [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>wir möchten Sie über Neuigkeiten in unserem Fitnessstudio informieren.</p>
+                    <p>wir möchten dich über Neuigkeiten in unserem Fitnessstudio informieren.</p>
 
                     <p>[Hier können Sie Ihren individuellen Inhalt einfügen]</p>
 
-                    <p>Bei Fragen stehen wir Ihnen gerne zur Verfügung.</p>
+                    <p>Bei Fragen sind wir gerne für dich da.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
 
                     <p>Kontakt:<br>
                     Telefon: [Telefon]<br>
@@ -208,43 +208,43 @@ class EmailTemplateService
             ],
             'payment_failed' => [
                 'name' => 'Zahlung fehlgeschlagen',
-                'subject' => 'Wichtig: Ihre Zahlung konnte nicht verarbeitet werden - [Fitnessstudio-Name]',
+                'subject' => 'Wichtig: Deine Zahlung konnte nicht verarbeitet werden - [Fitnessstudio-Name]',
                 'body' => '
-                    <p>Liebe/r [Vorname],</p>
+                    <p>Hallo [Vorname],</p>
 
-                    <p>leider konnten wir Ihre letzte Zahlung nicht erfolgreich verarbeiten.</p>
+                    <p>leider konnten wir deine letzte Zahlung nicht erfolgreich verarbeiten.</p>
 
                     <h2 style="color: #dc3545;">Wichtiger Hinweis: Zugang vorübergehend gesperrt</h2>
-                    <p>Aufgrund der fehlgeschlagenen Zahlung wurde Ihr Zugang zu <strong>[Fitnessstudio-Name]</strong> vorübergehend gesperrt. Sie können unsere Einrichtungen derzeit nicht nutzen.</p>
+                    <p>Aufgrund der fehlgeschlagenen Zahlung wurde dein Zugang zu <strong>[Fitnessstudio-Name]</strong> vorübergehend gesperrt. Du kannst unsere Einrichtungen derzeit nicht nutzen.</p>
 
                     <h3>Was ist passiert?</h3>
-                    <p>Die automatische Abbuchung Ihres Mitgliedsbeitrags konnte nicht durchgeführt werden. Dies kann verschiedene Gründe haben:</p>
+                    <p>Die automatische Abbuchung deines Mitgliedsbeitrags konnte nicht durchgeführt werden. Dies kann verschiedene Gründe haben:</p>
                     <ul>
-                        <li>Unzureichende Deckung auf Ihrem Konto</li>
+                        <li>Unzureichende Deckung auf deinem Konto</li>
                         <li>Abgelaufene oder gesperrte Zahlungsmethode</li>
                         <li>Technische Probleme bei der Zahlungsabwicklung</li>
                     </ul>
 
-                    <h3>Was müssen Sie tun?</h3>
-                    <p>Um Ihren Zugang wiederherzustellen, bitten wir Sie:</p>
+                    <h3>Was musst du tun?</h3>
+                    <p>Um deinen Zugang wiederherzustellen, bitten wir dich:</p>
                     <ol>
-                        <li>Überprüfen Sie Ihre hinterlegte Zahlungsmethode</li>
-                        <li>Stellen Sie sicher, dass ausreichend Guthaben verfügbar ist</li>
-                        <li>Loggen Sie sich in Ihren Mitgliederbereich ein, um die Zahlung zu aktualisieren</li>
+                        <li>Überprüfe deine hinterlegte Zahlungsmethode</li>
+                        <li>Stelle sicher, dass ausreichend Guthaben verfügbar ist</li>
+                        <li>Logge dich in deinen Mitgliederbereich ein, um die Zahlung zu aktualisieren</li>
                     </ol>
 
                     <p style="text-align: center;"><strong><a href="[Mitgliederbereich-Link]">→ Zum Mitgliederbereich</a></strong></p>
 
-                    <p>Alternativ können Sie Ihre offene Zahlung direkt über folgenden Link begleichen:<br>
+                    <p>Alternativ kannst du deine offene Zahlung direkt über folgenden Link begleichen:<br>
                     <strong><a href="[Mollie-Zahlungslink]">→ Jetzt bezahlen</a></strong></p>
 
-                    <p><strong>Benötigen Sie Hilfe?</strong><br>
-                    Unser Team steht Ihnen gerne zur Verfügung. Kontaktieren Sie uns unter <strong>[Telefon]</strong>.</p>
+                    <p><strong>Brauchst du Hilfe?</strong><br>
+                    Unser Team ist gerne für dich da. Kontaktiere uns unter <strong>[Telefon]</strong>.</p>
 
-                    <p>Sobald die Zahlung erfolgreich verarbeitet wurde, wird Ihr Zugang automatisch wieder freigeschaltet.</p>
+                    <p>Sobald die Zahlung erfolgreich verarbeitet wurde, wird dein Zugang automatisch wieder freigeschaltet.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'dunning_level_1' => [
@@ -325,11 +325,11 @@ class EmailTemplateService
             ],
             'login_code' => [
                 'name' => 'Anmeldecode',
-                'subject' => 'Ihr Anmeldecode für [Fitnessstudio-Name]',
+                'subject' => 'Dein Anmeldecode für [Fitnessstudio-Name]',
                 'body' => '
                     <p>Hallo [Vorname],</p>
 
-                    <p>Sie haben einen Anmeldecode für den Zugang zum [Fitnessstudio-Name] Mitglieder-Portal angefordert.</p>
+                    <p>Du hast einen Anmeldecode für den Zugang zum [Fitnessstudio-Name] Mitglieder-Portal angefordert.</p>
 
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 30px 0;">
                         <tr>
@@ -348,11 +348,11 @@ class EmailTemplateService
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 25px 0;">
                         <tr>
                             <td style="padding: 15px 20px; background-color: #f8fafc; border-left: 4px solid #3490dc;">
-                                <p style="margin: 0 0 10px; color: #2d3748; font-size: 14px; font-weight: bold;">So melden Sie sich an:</p>
+                                <p style="margin: 0 0 10px; color: #2d3748; font-size: 14px; font-weight: bold;">So meldest du dich an:</p>
                                 <table cellpadding="0" cellspacing="0" role="presentation">
-                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">1.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Öffnen Sie die Mitglieder-App oder Website</td></tr>
-                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">2.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Geben Sie diesen 6-stelligen Code ein</td></tr>
-                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">3.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Klicken Sie auf &quot;Anmelden&quot;</td></tr>
+                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">1.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Öffne die Mitglieder-App oder Website</td></tr>
+                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">2.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Gib diesen 6-stelligen Code ein</td></tr>
+                                    <tr><td style="padding: 3px 0; color: #718096; font-size: 14px;" valign="top">3.&nbsp;&nbsp;</td><td style="padding: 3px 0; color: #718096; font-size: 14px;">Klicke auf &quot;Anmelden&quot;</td></tr>
                                 </table>
                             </td>
                         </tr>
@@ -365,16 +365,16 @@ class EmailTemplateService
                                 <table cellpadding="0" cellspacing="0" role="presentation">
                                     <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Dieser Code ist nur <strong>wenige Minuten</strong> gültig</td></tr>
                                     <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Der Code kann nur <strong>einmal</strong> verwendet werden</td></tr>
-                                    <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Teilen Sie den Code <strong>niemals</strong> mit anderen</td></tr>
+                                    <tr><td style="padding: 2px 8px 2px 0; color: #975a16; font-size: 13px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #975a16; font-size: 13px;">Teile den Code <strong>niemals</strong> mit anderen</td></tr>
                                 </table>
                             </td>
                         </tr>
                     </table>
 
-                    <p style="color: #718096; font-size: 14px; line-height: 1.5em;">Falls Sie diesen Code nicht angefordert haben, ignorieren Sie diese E-Mail.</p>
+                    <p style="color: #718096; font-size: 14px; line-height: 1.5em;">Falls du diesen Code nicht angefordert hast, ignoriere diese E-Mail einfach.</p>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
             'member_app_access' => [
@@ -383,7 +383,7 @@ class EmailTemplateService
                 'body' => '
                     <p>Hallo [Vorname],</p>
 
-                    <p>Sie haben einen Zugangslink zur Mitglieder-App angefordert. Mit diesem Link können Sie sich direkt in der App anmelden und auf alle Ihre Mitgliederfunktionen zugreifen.</p>
+                    <p>Du hast einen Zugangslink zur Mitglieder-App angefordert. Mit diesem Link kannst du dich direkt in der App anmelden und auf alle deine Mitgliederfunktionen zugreifen.</p>
 
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 30px auto; text-align: center;">
                         <tr>
@@ -399,16 +399,16 @@ class EmailTemplateService
                         </tr>
                     </table>
 
-                    <p>Falls der Button nicht funktioniert, können Sie diesen Link kopieren:</p>
+                    <p>Falls der Button nicht funktioniert, kannst du diesen Link kopieren:</p>
                     <p style="color: #718096; font-size: 13px; line-height: 1.5em; background-color: #f8fafc; padding: 8px 12px; border-radius: 3px; word-break: break-all;">[Mitgliederbereich-Link]</p>
 
                     <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="margin: 25px 0;">
                         <tr>
                             <td style="padding: 15px 20px; background-color: #f8fafc; border-left: 4px solid #3490dc;">
-                                <p style="margin: 0 0 10px; color: #2d3748; font-size: 14px; font-weight: bold;">Was Sie in der App können:</p>
+                                <p style="margin: 0 0 10px; color: #2d3748; font-size: 14px; font-weight: bold;">Was du in der App kannst:</p>
                                 <table cellpadding="0" cellspacing="0" role="presentation">
                                     <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 14px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 14px;">QR-Code für den Gym-Zugang anzeigen</td></tr>
-                                    <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 14px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 14px;">Ihre Mitgliedschaft verwalten</td></tr>
+                                    <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 14px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 14px;">Deine Mitgliedschaft verwalten</td></tr>
                                     <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 14px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 14px;">Check-in Historie einsehen</td></tr>
                                     <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 14px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 14px;">Kontaktdaten aktualisieren</td></tr>
                                     <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 14px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 14px;">Zusätzliche Services nutzen</td></tr>
@@ -419,26 +419,26 @@ class EmailTemplateService
 
                     <h2>App installieren (PWA)</h2>
 
-                    <p>Die Mitglieder-App kann als Progressive Web App (PWA) auf Ihrem Smartphone installiert werden:</p>
+                    <p>Die Mitglieder-App kann als Progressive Web App (PWA) auf deinem Smartphone installiert werden:</p>
 
                     <h3>iOS (iPhone/iPad):</h3>
                     <ol style="padding-left: 0; margin-left: 0; list-style-position: inside;">
-                        <li>Öffnen Sie den Link in Safari</li>
-                        <li>Tippen Sie auf das Teilen-Symbol</li>
-                        <li>Wählen Sie &quot;Zum Home-Bildschirm&quot;</li>
-                        <li>Tippen Sie auf &quot;Hinzufügen&quot;</li>
+                        <li>Öffne den Link in Safari</li>
+                        <li>Tippe auf das Teilen-Symbol</li>
+                        <li>Wähle &quot;Zum Home-Bildschirm&quot;</li>
+                        <li>Tippe auf &quot;Hinzufügen&quot;</li>
                     </ol>
 
                     <h3>Android:</h3>
                     <ol style="padding-left: 0; margin-left: 0; list-style-position: inside;">
-                        <li>Öffnen Sie den Link in Chrome</li>
-                        <li>Tippen Sie auf das Menü (3 Punkte)</li>
-                        <li>Wählen Sie &quot;App installieren&quot; oder &quot;Zum Startbildschirm hinzufügen&quot;</li>
-                        <li>Folgen Sie den Anweisungen</li>
+                        <li>Öffne den Link in Chrome</li>
+                        <li>Tippe auf das Menü (3 Punkte)</li>
+                        <li>Wähle &quot;App installieren&quot; oder &quot;Zum Startbildschirm hinzufügen&quot;</li>
+                        <li>Folge den Anweisungen</li>
                     </ol>
 
                     <p>Sportliche Grüße<br>
-                    Ihr [Fitnessstudio-Name] Team</p>
+                    Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
         ];

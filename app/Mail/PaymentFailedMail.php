@@ -3,13 +3,13 @@
 namespace App\Mail;
 
 use App\Mail\Contracts\MemberMail;
-use App\Models\Member;
 use App\Models\Gym;
+use App\Models\Member;
 use App\Services\EmailTemplateService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Address;
+use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
@@ -25,7 +25,7 @@ class PaymentFailedMail extends Mailable implements MemberMail
 
     public function envelope(): Envelope
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         // Try to get rendered template
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
@@ -37,7 +37,7 @@ class PaymentFailedMail extends Mailable implements MemberMail
 
         $subject = $renderedTemplate
             ? $renderedTemplate['subject']
-            : "Wichtig: Ihre Zahlung konnte nicht verarbeitet werden - {$this->gym->name}";
+            : "Wichtig: Deine Zahlung konnte nicht verarbeitet werden - {$this->gym->name}";
 
         return new Envelope(
             replyTo: [
@@ -49,7 +49,7 @@ class PaymentFailedMail extends Mailable implements MemberMail
 
     public function content(): Content
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         // Try to get rendered template
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
