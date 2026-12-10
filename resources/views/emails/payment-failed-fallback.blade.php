@@ -8,11 +8,11 @@
     </h1>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Liebe/r {{ $member->first_name }},
+        Hallo {{ $member->first_name }},
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        leider konnten wir Ihre letzte Zahlung nicht erfolgreich verarbeiten.
+        leider konnten wir deine letzte Zahlung nicht erfolgreich verarbeiten.
     </p>
 
     {{-- Alert Box --}}
@@ -23,7 +23,7 @@
                     Wichtiger Hinweis: Zugang vor&uuml;bergehend gesperrt
                 </p>
                 <p style="margin: 0; color: #975a16; font-size: 14px;">
-                    Aufgrund der fehlgeschlagenen Zahlung wurde Ihr Zugang zu <strong>{{ $gym->name }}</strong> vor&uuml;bergehend gesperrt. Sie k&ouml;nnen unsere Einrichtungen derzeit nicht nutzen.
+                    Aufgrund der fehlgeschlagenen Zahlung wurde dein Zugang zu <strong>{{ $gym->name }}</strong> vor&uuml;bergehend gesperrt. Du kannst unsere Einrichtungen derzeit nicht nutzen.
                 </p>
             </td>
         </tr>
@@ -34,27 +34,27 @@
     </h2>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Die automatische Abbuchung Ihres Mitgliedsbeitrags konnte nicht durchgef&uuml;hrt werden. Dies kann verschiedene Gr&uuml;nde haben:
+        Die automatische Abbuchung deines Mitgliedsbeitrags konnte nicht durchgef&uuml;hrt werden. Dies kann verschiedene Gr&uuml;nde haben:
     </p>
 
     <table cellpadding="0" cellspacing="0" role="presentation" style="margin: 0 0 20px;">
-        <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 15px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 15px;">Unzureichende Deckung auf Ihrem Konto</td></tr>
+        <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 15px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 15px;">Unzureichende Deckung auf deinem Konto</td></tr>
         <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 15px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 15px;">Abgelaufene oder gesperrte Zahlungsmethode</td></tr>
         <tr><td style="padding: 2px 8px 2px 0; color: #718096; font-size: 15px;" valign="top">&bull;</td><td style="padding: 2px 0; color: #718096; font-size: 15px;">Technische Probleme bei der Zahlungsabwicklung</td></tr>
     </table>
 
     <h2 style="color: #2d3748; font-size: 16px; font-weight: bold;">
-        Was m&uuml;ssen Sie tun?
+        Was musst du tun?
     </h2>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Um Ihren Zugang wiederherzustellen, bitten wir Sie:
+        Um deinen Zugang wiederherzustellen, bitten wir dich:
     </p>
 
     <table cellpadding="0" cellspacing="0" role="presentation" style="margin: 0 0 20px;">
-        <tr><td style="padding: 3px 8px 3px 0; color: #718096; font-size: 15px;" valign="top">1.</td><td style="padding: 3px 0; color: #718096; font-size: 15px;">&Uuml;berpr&uuml;fen Sie Ihre hinterlegte Zahlungsmethode</td></tr>
-        <tr><td style="padding: 3px 8px 3px 0; color: #718096; font-size: 15px;" valign="top">2.</td><td style="padding: 3px 0; color: #718096; font-size: 15px;">Stellen Sie sicher, dass ausreichend Guthaben verf&uuml;gbar ist</td></tr>
-        <tr><td style="padding: 3px 8px 3px 0; color: #718096; font-size: 15px;" valign="top">3.</td><td style="padding: 3px 0; color: #718096; font-size: 15px;">Loggen Sie sich in Ihren Mitgliederbereich ein, um die Zahlung zu aktualisieren</td></tr>
+        <tr><td style="padding: 3px 8px 3px 0; color: #718096; font-size: 15px;" valign="top">1.</td><td style="padding: 3px 0; color: #718096; font-size: 15px;">&Uuml;berpr&uuml;fe deine hinterlegte Zahlungsmethode</td></tr>
+        <tr><td style="padding: 3px 8px 3px 0; color: #718096; font-size: 15px;" valign="top">2.</td><td style="padding: 3px 0; color: #718096; font-size: 15px;">Stelle sicher, dass ausreichend Guthaben verf&uuml;gbar ist</td></tr>
+        <tr><td style="padding: 3px 8px 3px 0; color: #718096; font-size: 15px;" valign="top">3.</td><td style="padding: 3px 0; color: #718096; font-size: 15px;">Logge dich in deinen Mitgliederbereich ein, um die Zahlung zu aktualisieren</td></tr>
     </table>
 
     {{-- Mollie Zahlungslink --}}
@@ -98,10 +98,10 @@
         <tr>
             <td style="padding: 15px 20px; background-color: #f8fafc; border-radius: 5px;">
                 <p style="margin: 0 0 5px; color: #2d3748; font-size: 14px; font-weight: bold;">
-                    Ben&ouml;tigen Sie Hilfe?
+                    Brauchst du Hilfe?
                 </p>
                 <p style="margin: 0; color: #718096; font-size: 14px;">
-                    Unser Team steht Ihnen gerne zur Verf&uuml;gung:
+                    Unser Team ist gerne f&uuml;r dich da:
                     @if($gym->phone)
                         <br>Telefon: <strong style="color: #2d3748;">{{ $gym->phone }}</strong>
                     @endif
@@ -114,11 +114,11 @@
     </table>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Sobald die Zahlung erfolgreich verarbeitet wurde, wird Ihr Zugang automatisch wieder freigeschaltet.
+        Sobald die Zahlung erfolgreich verarbeitet wurde, wird dein Zugang automatisch wieder freigeschaltet.
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
         Sportliche Gr&uuml;&szlig;e<br>
-        Ihr {{ $gym->name }} Team
+        Dein {{ $gym->name }} Team
     </p>
 @endsection

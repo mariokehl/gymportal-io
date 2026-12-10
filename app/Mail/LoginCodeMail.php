@@ -3,15 +3,15 @@
 namespace App\Mail;
 
 use App\Mail\Contracts\MemberMail;
+use App\Models\Gym;
 use App\Models\LoginCode;
 use App\Models\Member;
-use App\Models\Gym;
 use App\Services\EmailTemplateService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Queue\SerializesModels;
 
 class LoginCodeMail extends Mailable implements MemberMail
@@ -26,7 +26,7 @@ class LoginCodeMail extends Mailable implements MemberMail
 
     public function envelope(): Envelope
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
             $this->gym,
@@ -37,24 +37,19 @@ class LoginCodeMail extends Mailable implements MemberMail
 
         $subject = $renderedTemplate
             ? $renderedTemplate['subject']
-            : 'Ihr Anmeldecode für ' . $this->gym->name;
+            : 'Dein Anmeldecode für '.$this->gym->name;
 
         return new Envelope(
             replyTo: [
                 new Address($this->gym->email, $this->gym->name),
             ],
             subject: $subject,
-            metadata: [
-                'gym_id' => $this->gym->id,
-                'member_id' => $this->member->id,
-                'code_expires_at' => $this->loginCode->expires_at->toISOString()
-            ]
         );
     }
 
     public function content(): Content
     {
-        $emailTemplateService = new EmailTemplateService();
+        $emailTemplateService = new EmailTemplateService;
 
         $renderedTemplate = $emailTemplateService->getAndRenderTemplate(
             $this->gym,
@@ -80,7 +75,7 @@ class LoginCodeMail extends Mailable implements MemberMail
                     'member' => $this->member,
                     'gym' => $this->gym,
                     'theme' => $this->gym->theme ?? [],
-                    'expiryGrace' => LoginCode::EXPIRY_MINUTES . ' Minuten',
+                    'expiryGrace' => LoginCode::EXPIRY_MINUTES.' Minuten',
                 ]
             );
         }
@@ -90,8 +85,8 @@ class LoginCodeMail extends Mailable implements MemberMail
     {
         return [
             'login-code',
-            'gym-' . $this->gym->slug,
-            'member-' . $this->member->id,
+            'gym-'.$this->gym->slug,
+            'member-'.$this->member->id,
         ];
     }
 }

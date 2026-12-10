@@ -1,18 +1,18 @@
 @extends('emails.layouts.custom')
 
-@section('title', 'Eingangsbestätigung Ihres Widerrufs')
+@section('title', 'Eingangsbestätigung deines Widerrufs')
 
 @section('content')
     <h1 style="margin-top: 0; color: #2d3748; font-size: 19px; font-weight: bold;">
-        Eingangsbest&auml;tigung Ihres Widerrufs
+        Eingangsbest&auml;tigung deines Widerrufs
     </h1>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        Sehr geehrte/r {{ $member->first_name }} {{ $member->last_name }},
+        Hallo {{ $member->first_name }},
     </p>
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
-        hiermit best&auml;tigen wir den <strong style="color: #2d3748;">Eingang</strong> Ihres Widerrufs.
+        hiermit best&auml;tigen wir den <strong style="color: #2d3748;">Eingang</strong> deines Widerrufs.
     </p>
 
     <h2 style="color: #2d3748; font-size: 16px; font-weight: bold;">
@@ -48,7 +48,7 @@
                         Erstattung
                     </p>
                     <p style="margin: 0; color: #276749; font-size: 14px;">
-                        Der Betrag von <strong>{{ number_format($refundAmount, 2, ',', '.') }} &euro;</strong> wird Ihnen innerhalb von 14 Tagen auf das urspr&uuml;ngliche Zahlungsmittel erstattet.
+                        Der Betrag von <strong>{{ number_format($refundAmount, 2, ',', '.') }} &euro;</strong> wird dir innerhalb von 14 Tagen auf das urspr&uuml;ngliche Zahlungsmittel erstattet.
                     </p>
                 </td>
             </tr>
@@ -64,7 +64,7 @@
         <tr>
             <td style="padding: 15px 20px; background-color: #fffff0; border: 1px solid #fefcbf; border-radius: 5px;">
                 <p style="margin: 0; color: #975a16; font-size: 13px;">
-                    <strong>Hinweis:</strong> Diese Best&auml;tigung dokumentiert ausschlie&szlig;lich den Eingang Ihrer Widerrufserkl&auml;rung &uuml;ber unsere elektronische Widerrufsfunktion gem&auml;&szlig; &sect; 356a BGB.
+                    <strong>Hinweis:</strong> Diese Best&auml;tigung dokumentiert ausschlie&szlig;lich den Eingang deiner Widerrufserkl&auml;rung &uuml;ber unsere elektronische Widerrufsfunktion gem&auml;&szlig; &sect; 356a BGB.
                 </p>
             </td>
         </tr>
@@ -72,6 +72,6 @@
 
     <p style="color: #718096; font-size: 16px; line-height: 1.5em;">
         Sportliche Gr&uuml;&szlig;e<br>
-        Ihr {{ $gym->name }} Team
+        Dein {{ $gym->name }} Team
     </p>
 @endsection
