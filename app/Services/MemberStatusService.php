@@ -5,9 +5,11 @@ namespace App\Services;
 use App\Events\MembershipActivated;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Mail\PaymentFailedMail;
+use App\Models\Gym;
 use App\Models\Member;
 use App\Models\MemberStatusHistory;
 use App\Models\User;
+use App\Notifications\ChargebackReceivedNotification;
 use App\Notifications\Concerns\NotifiesGymUsers;
 use App\Notifications\PaymentFailedNotification;
 use App\Services\Fraud\BlocklistService;
@@ -20,18 +22,17 @@ class MemberStatusService
 
     public function __construct(
         private readonly MemberMailDispatcher $mailDispatcher,
-    ) {
-    }
+    ) {}
 
     /**
      * Handle status change actions for a member.
      * Refactored from MemberController to be reusable across the application.
      *
-     * @param Member $member The member whose status changed
-     * @param string $oldStatus The previous status
-     * @param string $newStatus The new status
-     * @param User|null $user The user who triggered the change (null for system changes)
-     * @param string|null $triggeredBy The trigger source for automatic changes
+     * @param  Member  $member  The member whose status changed
+     * @param  string  $oldStatus  The previous status
+     * @param  string  $newStatus  The new status
+     * @param  User|null  $user  The user who triggered the change (null for system changes)
+     * @param  string|null  $triggeredBy  The trigger source for automatic changes
      */
     public function handleStatusChangeActions(
         Member $member,
@@ -94,8 +95,8 @@ class MemberStatusService
                     'activated_membership_ids' => $activatedMembershipIds,
                     'activated_at' => now()->toISOString(),
                     'action_type' => 'auto_activation',
-                    'triggered_by' => $triggeredBy ?? 'manual'
-                ]
+                    'triggered_by' => $triggeredBy ?? 'manual',
+                ],
             ]);
         }
     }
@@ -117,12 +118,12 @@ class MemberStatusService
                 ->toArray();
 
             $this->recordStatusChange($member, 'active', 'paused', $user, [
-                'reason' => "Mitgliedschaften pausiert wegen Mitgliedsinaktivierung",
+                'reason' => 'Mitgliedschaften pausiert wegen Mitgliedsinaktivierung',
                 'metadata' => [
                     'paused_memberships' => $pausedCount,
                     'paused_membership_ids' => $pausedMembershipIds,
-                    'triggered_by' => $triggeredBy ?? 'member_inactivation'
-                ]
+                    'triggered_by' => $triggeredBy ?? 'member_inactivation',
+                ],
             ]);
         }
     }
@@ -152,13 +153,13 @@ class MemberStatusService
                     ->toArray();
 
                 $this->recordStatusChange($member, 'paused', 'active', $user, [
-                    'reason' => "Mitgliedschaften reaktiviert nach Zahlungseingang",
+                    'reason' => 'Mitgliedschaften reaktiviert nach Zahlungseingang',
                     'metadata' => [
                         'reactivated_memberships' => $reactivatedCount,
                         'reactivated_membership_ids' => $reactivatedMembershipIds,
                         'reactivated_at' => now()->toISOString(),
-                        'triggered_by' => $triggeredBy ?? 'payment_resolved'
-                    ]
+                        'triggered_by' => $triggeredBy ?? 'payment_resolved',
+                    ],
                 ]);
             }
         }
@@ -181,12 +182,12 @@ class MemberStatusService
                 ->toArray();
 
             $this->recordStatusChange($member, 'active', 'paused', $user, [
-                'reason' => "Mitgliedschaften pausiert wegen überfälliger Zahlung",
+                'reason' => 'Mitgliedschaften pausiert wegen überfälliger Zahlung',
                 'metadata' => [
                     'paused_memberships' => $pausedCount,
                     'paused_membership_ids' => $pausedMembershipIds,
-                    'triggered_by' => $triggeredBy ?? 'payment_overdue'
-                ]
+                    'triggered_by' => $triggeredBy ?? 'payment_overdue',
+                ],
             ]);
         }
     }
@@ -195,8 +196,8 @@ class MemberStatusService
      * Handle failed payment from Mollie webhook.
      * Changes member status to overdue and sends notifications.
      *
-     * @param Member $member The member whose payment failed
-     * @param array $paymentData Additional payment data for context
+     * @param  Member  $member  The member whose payment failed
+     * @param  array  $paymentData  Additional payment data for context
      */
     public function handlePaymentFailed(Member $member, array $paymentData = []): void
     {
@@ -207,8 +208,9 @@ class MemberStatusService
             Log::info('Payment failed but member is not active, skipping status change', [
                 'member_id' => $member->id,
                 'current_status' => $oldStatus,
-                'payment_data' => $paymentData
+                'payment_data' => $paymentData,
             ]);
+
             return;
         }
 
@@ -228,7 +230,7 @@ class MemberStatusService
             [
                 'payment_data' => $paymentData,
                 'mollie_payment_id' => $paymentData['mollie_payment_id'] ?? null,
-                'amount' => $paymentData['amount'] ?? null
+                'amount' => $paymentData['amount'] ?? null,
             ]
         );
 
@@ -245,8 +247,39 @@ class MemberStatusService
             'member_id' => $member->id,
             'old_status' => $oldStatus,
             'new_status' => 'overdue',
-            'payment_data' => $paymentData
+            'payment_data' => $paymentData,
         ]);
+    }
+
+    /**
+     * Handle a chargeback reported by Mollie.
+     *
+     * An active member goes through the regular payment-failed flow, which
+     * sets the member overdue and notifies staff. In every other case the
+     * status stays as it is, so staff must be told about the chargeback
+     * directly, otherwise it goes unnoticed.
+     */
+    public function handleChargeback(Gym $gym, ?Member $member, array $chargebackData = []): void
+    {
+        if ($member?->status === 'active') {
+            $this->handlePaymentFailed($member, $chargebackData);
+
+            return;
+        }
+
+        try {
+            $this->notifyGymUsers(
+                $gym,
+                new ChargebackReceivedNotification($gym, $member, $chargebackData),
+                ['member_id' => $member?->id, 'member_status' => $member?->status]
+            );
+        } catch (\Exception $e) {
+            Log::error('Failed to send chargeback notification', [
+                'gym_id' => $gym->id,
+                'member_id' => $member?->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -265,7 +298,7 @@ class MemberStatusService
         } catch (\Exception $e) {
             Log::error('Failed to send payment failed notification', [
                 'member_id' => $member->id,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ]);
         }
     }
@@ -313,7 +346,7 @@ class MemberStatusService
             }
 
             // Fallback: IBAN aus lokaler PaymentMethod
-            if (!$iban) {
+            if (! $iban) {
                 $iban = $defaultPaymentMethod?->iban
                     ?? $member->activeSepaPaymentMethod?->iban
                     ?? $member->paymentMethods()->whereNotNull('iban')->value('iban');
@@ -323,16 +356,16 @@ class MemberStatusService
 
             $blocklistService = app(BlocklistService::class);
             $entry = $blocklistService->addMember(
-                gymId:  $member->gym_id,
+                gymId: $member->gym_id,
                 member: $member,
                 reason: $reason,
-                notes:  "Automatisch gesperrt: Zahlungsausfall via Mollie Webhook."
-                      . ($paymentData['mollie_payment_id'] ?? '' ? " Payment: {$paymentData['mollie_payment_id']}" : '')
-                      . ($paymentData['amount'] ?? '' ? " Betrag: {$paymentData['amount']} EUR" : ''),
+                notes: 'Automatisch gesperrt: Zahlungsausfall via Mollie Webhook.'
+                      .($paymentData['mollie_payment_id'] ?? '' ? " Payment: {$paymentData['mollie_payment_id']}" : '')
+                      .($paymentData['amount'] ?? '' ? " Betrag: {$paymentData['amount']} EUR" : ''),
             );
 
             // Falls IBAN aus Mollie abgerufen wurde und lokal keine hinterlegt war: Hash nachträglich setzen
-            if ($iban && !$entry->hash_iban) {
+            if ($iban && ! $entry->hash_iban) {
                 $entry->update([
                     'hash_iban' => $n::hash($n::normalizeIban($iban)),
                 ]);
@@ -364,7 +397,7 @@ class MemberStatusService
                 'new_status' => $newStatus,
                 'reason' => $data['reason'] ?? null,
                 'changed_by' => $user->id,
-                'metadata' => $data['metadata'] ?? []
+                'metadata' => $data['metadata'] ?? [],
             ]);
         } else {
             MemberStatusHistory::recordAutomaticChange(

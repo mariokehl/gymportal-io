@@ -241,6 +241,16 @@ const getNotificationLink = (notification) => {
         }
         break
 
+      case 'chargeback_received':
+        const chargebackMemberId = data.member?.id
+        if (chargebackMemberId && route().has('members.show')) {
+          return route('members.show', chargebackMemberId)
+        }
+        if (route().has('finances.index')) {
+          return route('finances.index')
+        }
+        break
+
       default:
         console.log('Using default notifications route for type:', type)
     }
@@ -263,6 +273,7 @@ const getTypeText = (type) => {
     'contract_cancelled': 'Vertragskündigung',
     'suspicious_registration': 'Fraud-Check',
     'payment_failed': 'Mahnung',
+    'chargeback_received': 'Rücklastschrift',
     'announcement': 'Ankündigung',
     'promotion': 'Aktion',
     'system': 'System',
@@ -279,6 +290,7 @@ const getTypeBadgeClass = (type) => {
     'contract_cancelled': 'bg-info-soft text-info-strong',
     'suspicious_registration': 'bg-orange-100 text-orange-800',
     'payment_failed': 'bg-danger-soft text-danger-strong',
+    'chargeback_received': 'bg-danger-soft text-danger-strong',
     'announcement': 'bg-brand-soft text-brand-ink-strong',
     'promotion': 'bg-purple-100 text-purple-800',
     'system': 'bg-fill text-ink',

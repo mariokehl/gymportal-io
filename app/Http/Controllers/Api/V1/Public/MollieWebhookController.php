@@ -508,19 +508,21 @@ class MollieWebhookController extends Controller
                     ]);
                 }
 
-                // Mitglied auf overdue setzen bei Chargeback
+                // Active members become overdue; for all others staff is notified directly
                 $member = $localPayment->member;
-                if ($member && $member->status === 'active') {
-                    $memberStatusService = app(MemberStatusService::class);
-                    $memberStatusService->handlePaymentFailed($member, [
-                        'mollie_payment_id' => $molliePayment->id,
-                        'amount' => $localPayment->amount,
-                        'payment_method' => $localPayment->payment_method,
-                        'gym_id' => $gym->id,
-                        'reason' => 'chargeback',
-                        'checkout_url' => $checkoutUrl,
-                    ]);
-                }
+                app(MemberStatusService::class)->handleChargeback($gym, $member, [
+                    'mollie_payment_id' => $molliePayment->id,
+                    'amount' => $localPayment->amount,
+                    'payment_method' => $localPayment->payment_method,
+                    'gym_id' => $gym->id,
+                    'reason' => 'chargeback',
+                    'checkout_url' => $checkoutUrl,
+                    'chargeback_reason' => $reason,
+                    'fee' => $chargebackFee,
+                    'payment_id' => $localPayment->id,
+                    'compensation_payment_id' => $compensationPayment->id,
+                    'mollie_chargeback_id' => $mollieChargeback->id,
+                ]);
 
                 Log::warning('Mollie webhook: Chargeback received', [
                     'gym_id' => $gym->id,
