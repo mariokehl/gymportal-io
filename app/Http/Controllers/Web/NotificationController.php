@@ -20,7 +20,7 @@ class NotificationController extends Controller
             ->paginate(20);
 
         return Inertia::render('Notifications/Index', [
-            'notifications' => $notifications
+            'notifications' => $notifications,
         ]);
     }
 
@@ -34,6 +34,7 @@ class NotificationController extends Controller
             ->get()
             ->map(function (DatabaseNotification $notification) {
                 $data = $notification->data;
+
                 return [
                     'id' => $notification->id,
                     'title' => $data['title'] ?? 'Benachrichtigung',
@@ -96,6 +97,16 @@ class NotificationController extends Controller
                 break;
 
             case 'payment_failed':
+                if (Route::has('finances.index')) {
+                    return route('finances.index');
+                }
+                break;
+
+            case 'chargeback_received':
+                $memberId = $data['member']['id'] ?? null;
+                if ($memberId && Route::has('members.show')) {
+                    return route('members.show', $memberId);
+                }
                 if (Route::has('finances.index')) {
                     return route('finances.index');
                 }
