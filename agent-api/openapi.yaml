@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: >
     Interface for AI agents and automations of one gym. The gym comes from the
-    token, every area has its own read ability.
+    token, every area has its own read and write ability. Write calls without
+    "confirm": true only return a preview and change nothing.
 servers:
   - url: /api/v1/agent
 security:
@@ -15,6 +16,10 @@ components:
   parameters:
     memberId: { name: memberId, in: path, required: true, schema: { type: integer } }
   schemas:
+    Confirm:
+      type: object
+      properties:
+        confirm: { type: boolean, description: "false or missing: preview only. true: execute." }
     Error:
       type: object
       properties:
@@ -33,7 +38,9 @@ paths:
   /health:
     get: { summary: Gym and abilities of the token, plus until when the gym has access (access.trial_ends_at, access.subscription_ends_at), responses: { '200': { $ref: '#/components/responses/Ok' }, '401': { $ref: '#/components/responses/Unauthenticated' } } }
   /plans:
-    get: { summary: Active plans, x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get: { summary: "Active plans with promotional phases (discount_phases) and add-ons", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /settings:
+    get: { summary: "Payment methods the gym accepts and links to its legal texts (no provider credentials)", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
   /members:
     get:
       summary: Search members
@@ -56,9 +63,93 @@ paths:
   /members/{memberId}:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     get: { summary: Master data, x-ability: members.read, responses: { '200': { $ref: '#/components/responses/Ok' }, '404': { $ref: '#/components/responses/NotFound' } } }
+    patch:
+      summary: Change contact data
+      x-ability: members.write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Confirm'
+                - type: object
+                  properties:
+                    phone: { type: string }
+                    address: { type: string }
+                    address_addition: { type: string }
+                    postal_code: { type: string }
+                    city: { type: string }
+                    country: { type: string }
+                    emergency_contact_name: { type: string }
+                    emergency_contact_phone: { type: string }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: "Nothing to change, invalid, or email sent (email_change_not_supported: the email is the login of the member app)" } }
+  /members/{memberId}/notes:
+    parameters: [ { $ref: '#/components/parameters/memberId' } ]
+    post:
+      summary: Add a note to the member
+      x-ability: members.write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Confirm'
+                - type: object
+                  required: [text]
+                  properties:
+                    text: { type: string, maxLength: 1000 }
+      responses: { '200': { $ref: '#/components/responses/Ok' } }
   /members/{memberId}/contract:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     get: { summary: "Contract with cancellation date, notice period, pause, withdrawal", x-ability: contracts.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /members/{memberId}/contract/cancellation:
+    parameters: [ { $ref: '#/components/parameters/memberId' } ]
+    post:
+      summary: Regular cancellation at the next possible date
+      x-ability: contracts.write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Confirm'
+                - type: object
+                  properties:
+                    reason: { type: string, enum: [move, financial, health, dissatisfied, no_time, other] }
+                    note: { type: string }
+                    send_confirmation: { type: boolean }
+                    expected_effective_date: { type: string, format: date, description: "Required with confirm=true: effective_date from the preview" }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "Already cancelled, or effective_date_changed: the date is no longer the one from the preview" }, '422': { description: "No contract that can be cancelled, or expected_effective_date missing" } }
+    delete:
+      summary: Withdraw the cancellation
+      x-ability: contracts.write
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Confirm' } } } }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: No open cancellation } }
+  /members/{memberId}/contract/pause:
+    parameters: [ { $ref: '#/components/parameters/memberId' } ]
+    post:
+      summary: Pause the contract
+      x-ability: contracts.write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Confirm'
+                - type: object
+                  required: [start_date, end_date]
+                  properties:
+                    start_date: { type: string, format: date }
+                    end_date: { type: string, format: date }
+                    reason: { type: string }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: "Cannot be paused, or invalid date" } }
+  /members/{memberId}/contract/resume:
+    parameters: [ { $ref: '#/components/parameters/memberId' } ]
+    post:
+      summary: End the pause
+      x-ability: contracts.write
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Confirm' } } } }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: Not paused } }
   /members/{memberId}/access:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     get: { summary: "Access: should it work by the scanner rules (blockers), and the last denied scan with the reason the portal stored", x-ability: access.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }

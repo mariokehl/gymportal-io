@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\Agent;
 
 use App\Enums\MemberStatus;
+use App\Models\Addon;
 use App\Models\CheckIn;
 use App\Models\Gym;
+use App\Models\GymLegalUrl;
 use App\Models\GymScanner;
 use App\Models\Member;
 use App\Models\MembershipPlan;
+use App\Models\MembershipPlanDiscountPhase;
 use App\Models\Payment;
 use App\Models\ScannerAccessLog;
 use App\Services\MemberService;
@@ -61,6 +64,10 @@ class AgentReadController extends AgentController
         $plans = MembershipPlan::where('gym_id', $this->gym($request)->id)
             ->where('is_active', true)
             ->where('is_free_trial_plan', false)
+            ->with([
+                'discountPhases',
+                'addons' => fn ($query) => $query->where('addons.is_active', true)->orderBy('addons.sort_order'),
+            ])
             ->orderBy('sort_order')
             ->orderBy('price')
             ->get()
@@ -76,11 +83,70 @@ class AgentReadController extends AgentController
                 'cancellation_period_unit' => $plan->cancellation_period_unit,
                 'renewal_months' => $plan->renewal_months,
                 'trial_period_days' => $plan->trial_period_days,
+                // Promotional prices for the first months, in order from contract start; afterwards `price` applies.
+                // Soft-deleted phases belong to older versions of the plan and are not offered any more.
+                'discount_phases' => $plan->discountPhases
+                    ->map(fn (MembershipPlanDiscountPhase $phase) => [
+                        'duration_months' => $phase->duration_months,
+                        'price' => $phase->price !== null ? (float) $phase->price : null,
+                        'original_price' => $phase->original_price !== null ? (float) $phase->original_price : null,
+                    ])
+                    ->values()
+                    ->all(),
+                // Add-ons of this plan: optional ones the member may book, included ones come with the plan and
+                // are billed at 0, as the widget does it (WidgetService). list_price is the add-on's own price.
+                'addons' => $plan->addons
+                    ->map(fn (Addon $addon) => [
+                        'id' => $addon->id,
+                        'name' => $addon->name,
+                        'description' => $addon->description,
+                        'mode' => $addon->pivot->mode,
+                        'billing_type' => $addon->billing_type,
+                        'price' => $addon->pivot->mode === 'included' ? 0.0 : ($addon->price !== null ? (float) $addon->price : null),
+                        'list_price' => $addon->price !== null ? (float) $addon->price : null,
+                    ])
+                    ->values()
+                    ->all(),
             ])
             ->values()
             ->all();
 
         return $this->ok(['plans' => $plans, 'currency' => 'EUR']);
+    }
+
+    /**
+     * What a member signs up with: the payment methods the gym accepts and the
+     * links to its legal texts. Only labels and links, no credentials of a
+     * payment provider and nothing about any member.
+     */
+    public function settings(Request $request): JsonResponse
+    {
+        $gym = $this->gym($request);
+
+        // Standard methods taken over by an integration (e.g. SEPA through Mollie) appear once, as the integration's.
+        $paymentMethods = collect(array_values($gym->getEnabledStandardPaymentMethods()))
+            ->concat($gym->getMolliePaymentMethods())
+            ->map(fn (array $method) => [
+                'key' => $method['key'],
+                'name' => $method['name'] ?? $method['key'],
+                'via' => $method['type'] ?? 'standard',
+                'requires_mandate' => (bool) ($method['requires_mandate'] ?? false),
+            ])
+            ->values()
+            ->all();
+
+        $legalUrls = $gym->legalUrls()
+            ->orderBy('type')
+            ->get()
+            ->map(fn (GymLegalUrl $legal) => [
+                'type' => $legal->type,
+                'label' => $legal->label,
+                'url' => $legal->url,
+            ])
+            ->values()
+            ->all();
+
+        return $this->ok(['payment_methods' => $paymentMethods, 'legal_urls' => $legalUrls]);
     }
 
     /**
