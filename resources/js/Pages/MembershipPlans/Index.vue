@@ -31,11 +31,11 @@
         <!-- Plan Header -->
         <div class="flex justify-between items-start mb-4">
           <div class="flex-1">
-            <div class="flex items-center space-x-2">
+            <div class="flex flex-wrap items-center gap-2">
               <h3 class="font-semibold text-lg text-ink">{{ plan.name }}</h3>
               <span
                 v-if="plan.is_free_trial_plan"
-                class="px-2 py-1 rounded-full text-xs font-medium bg-purple-100 text-purple-800"
+                class="px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-purple-100 text-purple-800"
               >
                 Gratis-Test
               </span>
@@ -45,19 +45,19 @@
                   'bg-success-soft text-success-strong': plan.is_active,
                   'bg-fill text-ink': !plan.is_active
                 }"
-                class="px-2 py-1 rounded-full text-xs font-medium"
+                class="px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap"
               >
                 {{ plan.is_active ? 'Aktiv' : 'Inaktiv' }}
               </span>
               <span
                 v-if="plan.start_date_mode === 'fixed' && plan.fixed_start_date"
-                class="px-2 py-1 rounded-full text-xs font-medium bg-info-soft text-info-strong"
+                class="px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-info-soft text-info-strong"
               >
                 Start: {{ formatDate(plan.fixed_start_date) }}
               </span>
               <span
                 v-if="isLegacyPlan(plan)"
-                class="px-2 py-1 rounded-full text-xs font-medium bg-warning-soft text-warning-strong"
+                class="px-2 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-warning-soft text-warning-strong"
               >
                 Altvertrag
               </span>
