@@ -267,8 +267,8 @@ const actions = computed(() => {
     })
   }
 
-  // Pause (not for free trials, not once cancelled)
-  if (m.status === 'active' && !m.cancellation_date && !m.is_free_trial) {
+  // Pause (not for free trials, not once cancelled, not while a pause is scheduled)
+  if (m.status === 'active' && !m.cancellation_date && !m.is_free_trial && !m.pause_start_date) {
     list.push({
       key: 'pause',
       label: 'Stilllegen',

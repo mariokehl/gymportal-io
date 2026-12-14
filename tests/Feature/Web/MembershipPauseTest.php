@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Web;
 
+use App\Exceptions\MembershipNotPausableException;
 use App\Models\Gym;
 use App\Models\Member;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\MembershipService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -326,5 +328,100 @@ class MembershipPauseTest extends TestCase
         )->assertNotFound();
 
         $this->assertSame('active', $membership->refresh()->status);
+    }
+
+    #[Test]
+    public function submitting_the_same_scheduled_pause_twice_extends_the_end_date_only_once(): void
+    {
+        [$owner, $member, $membership] = $this->makeMembership();
+        $payload = ['pause_start_date' => '2026-10-01', 'pause_end_date' => '2026-10-31'];
+
+        $this->pause($owner, $member, $membership, $payload)->assertSessionHasNoErrors();
+        $this->assertSame('2027-01-31', $membership->refresh()->end_date->format('Y-m-d'));
+
+        // The form sent a second time
+        $this->pause($owner, $member, $membership, $payload)->assertSessionHasErrors('status');
+
+        $this->assertSame('2027-01-31', $membership->refresh()->end_date->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function a_scheduled_pause_is_not_replaced_by_a_second_one(): void
+    {
+        [$owner, $member, $membership] = $this->makeMembership();
+
+        $this->pause($owner, $member, $membership, [
+            'pause_start_date' => '2026-10-01',
+            'pause_end_date' => '2026-10-31',
+        ])->assertSessionHasNoErrors();
+
+        $this->pause($owner, $member, $membership, [
+            'pause_start_date' => '2026-11-15',
+            'pause_end_date' => '2026-12-15',
+        ])->assertSessionHasErrors('status');
+
+        $membership->refresh();
+
+        $this->assertSame('2026-10-01', $membership->pause_start_date->format('Y-m-d'));
+        $this->assertSame('2026-10-31', $membership->pause_end_date->format('Y-m-d'));
+        $this->assertSame('2027-01-31', $membership->end_date->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function a_membership_with_a_pending_cancellation_cannot_be_paused(): void
+    {
+        [$owner, $member, $membership] = $this->makeMembership([
+            'cancellation_date' => '2026-12-31',
+            'cancellation_received_at' => '2026-09-01 12:00:00',
+        ]);
+
+        $this->pause($owner, $member, $membership, [
+            'pause_start_date' => '2026-10-01',
+            'pause_end_date' => '2026-10-31',
+        ])->assertSessionHasErrors('status');
+
+        $membership->refresh();
+
+        $this->assertNull($membership->pause_start_date);
+        $this->assertSame('2026-12-31', $membership->end_date->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function a_pause_period_that_is_already_over_does_not_block_a_new_pause(): void
+    {
+        // Left behind where memberships:update-statuses did not clear it
+        [$owner, $member, $membership] = $this->makeMembership([
+            'pause_start_date' => '2026-03-01',
+            'pause_end_date' => '2026-03-31',
+        ]);
+
+        $this->pause($owner, $member, $membership, [
+            'pause_start_date' => '2026-10-01',
+            'pause_end_date' => '2026-10-31',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('2026-10-01', $membership->refresh()->pause_start_date->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function the_service_checks_eligibility_again_before_pausing(): void
+    {
+        [, , $membership] = $this->makeMembership();
+        $service = app(MembershipService::class);
+
+        $service->pause($membership, '2026-10-01', '2026-10-31');
+
+        // A second request holding a stale copy from before the first pause
+        $stale = Membership::find($membership->id);
+        $stale->forceFill(['pause_start_date' => null, 'pause_end_date' => null]);
+
+        try {
+            $service->pause($stale, '2026-10-01', '2026-10-31');
+            $this->fail('A second pause was stored.');
+        } catch (MembershipNotPausableException $e) {
+            $this->assertSame('Für diese Mitgliedschaft ist bereits eine Pausierung eingeplant.', $e->getMessage());
+        }
+
+        $this->assertSame('2027-01-31', $membership->refresh()->end_date->format('Y-m-d'));
     }
 }

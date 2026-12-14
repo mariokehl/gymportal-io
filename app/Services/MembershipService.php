@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Events\ContractWithdrawn;
+use App\Exceptions\MembershipNotPausableException;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Mail\WithdrawalConfirmationMail;
 use App\Models\Addon;
@@ -187,6 +188,17 @@ class MembershipService
             return $this->ineligible('Nur aktive Mitgliedschaften können pausiert werden.');
         }
 
+        // A second pause would replace the scheduled one and extend the end
+        // date a second time.
+        if ($membership->hasOpenPause()) {
+            return $this->ineligible('Für diese Mitgliedschaft ist bereits eine Pausierung eingeplant.');
+        }
+
+        // Extending the end date would leave the cancellation date behind it.
+        if ($membership->cancellation_date) {
+            return $this->ineligible('Gekündigte Mitgliedschaften können nicht pausiert werden.');
+        }
+
         return [
             'eligible' => true,
             'reason' => null,
@@ -218,10 +230,13 @@ class MembershipService
      * memberships:update-statuses picks it up on the start date.
      *
      * The contract end date is pushed back by the pause duration so the member
-     * keeps the full contract term. Eligibility is expected to have been checked
-     * by the caller.
+     * keeps the full contract term. Callers check eligibility first to answer
+     * with a proper message; it is checked again here on the locked row, so two
+     * concurrent requests cannot both extend the end date.
      *
      * @param  string|null  $reason  Optional reason appended to the notes.
+     *
+     * @throws MembershipNotPausableException
      */
     public function pause(
         Membership $membership,
@@ -233,6 +248,15 @@ class MembershipService
         $pauseEnd = Carbon::parse($pauseEndDate)->startOfDay();
 
         return DB::transaction(function () use ($membership, $pauseStart, $pauseEnd, $reason): Membership {
+            Membership::whereKey($membership->getKey())->lockForUpdate()->first();
+            $membership->refresh();
+
+            $eligibility = $this->checkPauseEligibility($membership);
+
+            if (! $eligibility['eligible']) {
+                throw new MembershipNotPausableException($eligibility['reason']);
+            }
+
             $startsToday = $pauseStart->isToday();
 
             $attributes = [

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Enums\MembershipStatus;
+use App\Exceptions\MembershipNotPausableException;
 use App\Http\Controllers\Controller;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
@@ -208,6 +209,11 @@ class MembershipController extends Controller
                 $validated['pause_end_date'],
                 $validated['reason'] ?? null,
             );
+        } catch (MembershipNotPausableException $e) {
+            // Another request got there first, e.g. the form submitted twice
+            return back()->withErrors([
+                'status' => $e->getMessage(),
+            ]);
         } catch (\Exception $e) {
             Log::error('Pausing the membership failed', [
                 'member_id' => $member->id,
