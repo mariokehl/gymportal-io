@@ -13,6 +13,7 @@ hooks:
     pre-stop:
         - exec-host: "ddev snapshot --cleanup -y"
         - exec-host: "ddev snapshot"
+host_webserver_port: "22773"
 use_dns_when_possible: true
 composer_version: "2"
 web_environment: []
