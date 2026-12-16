@@ -235,6 +235,38 @@ class MemberControllerTest extends TestCase
     }
 
     #[Test]
+    public function cancel_contract_keeps_the_earlier_notes_and_refuses_a_second_cancellation(): void
+    {
+        Mail::fake();
+        Carbon::setTestNow('2026-10-26 14:35:12');
+
+        [$gym, $member, $token] = $this->fullMember();
+        $plan = MembershipPlan::factory()->create(['gym_id' => $gym->id]);
+        $membership = Membership::factory()->create([
+            'member_id' => $member->id,
+            'membership_plan_id' => $plan->id,
+            'status' => 'active',
+            'start_date' => now()->subMonth()->toDateString(),
+            'notes' => 'Beitrag bis März reduziert',
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)->deleteJson('/api/pwa/member/contract')->assertOk();
+
+        Carbon::setTestNow('2026-10-26 14:35:40');
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->deleteJson('/api/pwa/member/contract')
+            ->assertStatus(409)
+            ->assertJsonPath('success', false);
+
+        $fresh = $membership->fresh();
+        $this->assertSame("Beitrag bis März reduziert\nGekündigt am 26.10.2026 14:35", $fresh->notes);
+        $this->assertSame('2026-10-26 14:35:12', $fresh->cancellation_received_at->format('Y-m-d H:i:s'));
+        Mail::assertSentCount(1);
+
+        Carbon::setTestNow();
+    }
+
+    #[Test]
     public function cancel_contract_cancels_the_booked_recurring_addons_to_the_contract_end(): void
     {
         Mail::fake();

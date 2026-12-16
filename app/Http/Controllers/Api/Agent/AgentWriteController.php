@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\Agent;
 
 use App\Events\ContractCancelled;
+use App\Exceptions\MembershipAlreadyCancelledException;
 use App\Exceptions\MembershipNotPausableException;
+use App\Exceptions\MembershipNotResumableException;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Models\AgentApiLog;
@@ -219,22 +221,26 @@ class AgentWriteController extends AgentController
             return $limited;
         }
 
-        DB::transaction(function () use ($membership, $effectiveDate, $reasonText, $membershipService, $request) {
-            $membership->update([
-                'cancellation_date' => $effectiveDate,
-                'cancellation_reason' => $reasonText,
-                'cancellation_received_at' => now(),
-                'notes' => ($membership->notes ? $membership->notes."\n" : '')
-                    .'Gekündigt am '.now()->format('d.m.Y H:i').' zum '.Carbon::parse($effectiveDate)->format('d.m.Y')
-                    .' über Agent-API ('.$this->client($request)->name.')',
-            ]);
+        try {
+            DB::transaction(function () use ($membership, $effectiveDate, $reasonText, $membershipService, $request) {
+                $membershipService->cancelOrdinary(
+                    $membership,
+                    $effectiveDate,
+                    $reasonText,
+                    'Gekündigt am '.now()->format('d.m.Y H:i').' zum '.Carbon::parse($effectiveDate)->format('d.m.Y')
+                        .' über Agent-API ('.$this->client($request)->name.')',
+                );
 
-            $membershipService->cancelBookedAddons($membership, Carbon::parse($effectiveDate));
-
-            $this->recordWrite($request, 'membership '.$membership->id.' cancelled to '.$effectiveDate, [
-                'cancellation_date' => ['from' => null, 'to' => $effectiveDate],
+                $this->recordWrite($request, 'membership '.$membership->id.' cancelled to '.$effectiveDate, [
+                    'cancellation_date' => ['from' => null, 'to' => $effectiveDate],
+                ]);
+            });
+        } catch (MembershipAlreadyCancelledException) {
+            // A concurrent confirm got there first; no second mail or event.
+            return $this->fail('already_cancelled', 'This membership is already cancelled.', 409, [
+                'effective_date' => $this->dateString($membership->fresh()->getRawOriginal('cancellation_date')),
             ]);
-        });
+        }
 
         $membership = $membership->fresh();
 
@@ -422,15 +428,20 @@ class AgentWriteController extends AgentController
             $this->dateString($membership->getRawOriginal('pause_end_date')),
         ];
 
-        $membership = DB::transaction(function () use ($membership, $membershipService, $previousPause, $request) {
-            $membership = $membershipService->resume($membership);
+        try {
+            $membership = DB::transaction(function () use ($membership, $membershipService, $previousPause, $request) {
+                $membership = $membershipService->resume($membership);
 
-            $this->recordWrite($request, 'membership '.$membership->id.' resumed', [
-                'pause' => ['from' => $previousPause, 'to' => null],
-            ]);
+                $this->recordWrite($request, 'membership '.$membership->id.' resumed', [
+                    'pause' => ['from' => $previousPause, 'to' => null],
+                ]);
 
-            return $membership;
-        });
+                return $membership;
+            });
+        } catch (MembershipNotResumableException $e) {
+            // A concurrent request resumed it first.
+            return $this->fail('not_resumable', $e->getMessage(), 409);
+        }
 
         return $this->ok([
             'preview' => false,
