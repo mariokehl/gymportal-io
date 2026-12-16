@@ -97,7 +97,9 @@ php artisan agent:token list --gym=<id or slug>
 php artisan agent:token revoke --id=<id>
 ```
 
-`--abilities` takes `read`, `all` or a list such as `members.read,contracts.read,contracts.write`.
+`--abilities` takes `read` (every read ability) and a list such as `read,members.write` or
+`members.read,contracts.read,contracts.write`. Write abilities are only granted when named;
+`all` is refused, and the command warns when a token can change data.
 The token is shown once and stored only as a hash. `--expires=2027-01-31` sets an expiry
 date. The purpose is required because it belongs in the record of processing activities.
 

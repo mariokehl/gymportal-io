@@ -1109,6 +1109,25 @@ class AgentApiTest extends TestCase
             ->assertFailed();
     }
 
+    #[Test]
+    public function write_abilities_must_be_named_when_issuing_a_token(): void
+    {
+        $base = ['action' => 'create', '--gym' => (string) $this->gym->id, '--purpose' => 'Test'];
+
+        $this->artisan('agent:token', $base + ['--name' => 'Alles', '--abilities' => 'all'])
+            ->expectsOutputToContain('name write abilities explicitly')
+            ->assertFailed();
+        $this->assertFalse(GymApiClient::where('name', 'Alles')->exists());
+
+        $this->artisan('agent:token', $base + ['--name' => 'Tresen', '--abilities' => 'read,members.write'])
+            ->expectsOutputToContain('This token can change data: members.write')
+            ->assertSuccessful();
+
+        $client = GymApiClient::where('name', 'Tresen')->sole();
+        $this->assertEqualsCanonicalizing([...GymApiClient::READ_ABILITIES, 'members.write'], $client->abilities);
+        $this->assertFalse($client->can('contracts.write'));
+    }
+
     // --- description -----------------------------------------------------
 
     #[Test]
