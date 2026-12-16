@@ -92,6 +92,12 @@ paths:
     post:
       summary: Add a note to the member
       x-ability: members.write
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: "Optional, 1 to 255 characters. A repeated confirm with the same key within 24 hours returns the first result (header Idempotent-Replayed: true) instead of appending the note again."
+          schema: { type: string, maxLength: 255 }
       requestBody:
         content:
           application/json:
@@ -102,7 +108,7 @@ paths:
                   required: [text]
                   properties:
                     text: { type: string, maxLength: 1000 }
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "idempotency_key_in_use: a request with this key is still running" } }
   /members/{memberId}/contract:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     get: { summary: "Contract with cancellation date, notice period, pause, withdrawal", x-ability: contracts.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }

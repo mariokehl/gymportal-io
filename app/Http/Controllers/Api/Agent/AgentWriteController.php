@@ -14,6 +14,7 @@ use App\Notifications\AgentWriteLimitReachedNotification;
 use App\Notifications\Concerns\NotifiesGymUsers;
 use App\Services\MembershipService;
 use Carbon\Carbon;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -125,13 +126,56 @@ class AgentWriteController extends AgentController
             return $this->ok(['preview' => true, 'note' => $line]);
         }
 
+        $idempotencyKey = $request->header('Idempotency-Key');
+
+        if ($idempotencyKey === null) {
+            return $this->appendNote($request, $member, $line);
+        }
+
+        if (trim($idempotencyKey) === '' || strlen($idempotencyKey) > 255) {
+            return $this->fail('invalid_idempotency_key', 'Idempotency-Key must be 1 to 255 characters.', 422);
+        }
+
+        // A note is the one write that is not idempotent by itself: a retry
+        // after a client timeout would append the same line twice. With the
+        // same key within a day, the stored result comes back instead.
+        $cacheKey = 'agent-idempotency:'.$this->client($request)->id.':'.hash('sha256', $member->id.'|'.$idempotencyKey);
+
+        try {
+            return Cache::lock($cacheKey.':lock', 10)->block(5, function () use ($request, $member, $line, $cacheKey) {
+                $stored = Cache::get($cacheKey);
+
+                if ($stored !== null) {
+                    return $this->ok($stored)->header('Idempotent-Replayed', 'true');
+                }
+
+                $response = $this->appendNote($request, $member, $line);
+
+                if ($response->isSuccessful()) {
+                    Cache::put($cacheKey, $response->getData(true)['data'], now()->addDay());
+                }
+
+                return $response;
+            });
+        } catch (LockTimeoutException) {
+            return $this->fail('idempotency_key_in_use', 'A request with this Idempotency-Key is still running.', 409);
+        }
+    }
+
+    private function appendNote(Request $request, Member $member, string $line): JsonResponse
+    {
         if ($limited = $this->throttleWrite($request)) {
             return $limited;
         }
 
         DB::transaction(function () use ($member, $line, $request) {
-            $previous = $member->notes;
-            $member->update(['notes' => ($previous ? $previous."\n" : '').$line]);
+            // Append to the notes as they are now, not as they were when the
+            // request started, so a concurrent edit in the portal or another
+            // agent call is not overwritten.
+            Member::whereKey($member->getKey())->lockForUpdate()->first();
+            $member->refresh();
+
+            $member->update(['notes' => ($member->notes ? $member->notes."\n" : '').$line]);
 
             // Only the new line: the earlier notes may hold health reasons and
             // would grow the log with every call.

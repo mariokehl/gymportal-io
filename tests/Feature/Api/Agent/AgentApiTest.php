@@ -821,6 +821,47 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function a_note_does_not_overwrite_a_portal_edit_made_in_between(): void
+    {
+        $this->member->update(['notes' => 'Alt']);
+        $edited = false;
+
+        // Staff saves a note in the portal right after the agent request loaded the member.
+        Member::retrieved(function (Member $loaded) use (&$edited) {
+            if (! $edited && $loaded->id === $this->member->id) {
+                $edited = true;
+                Member::whereKey($loaded->id)->update(['notes' => "Alt\nPortal: Rückruf vereinbart"]);
+            }
+        });
+
+        $this->agent()->postJson($this->url("members/{$this->member->id}/notes"), ['text' => 'Agent-Notiz', 'confirm' => true])->assertOk();
+
+        $notes = $this->member->fresh()->notes;
+        $this->assertStringContainsString('Portal: Rückruf vereinbart', $notes);
+        $this->assertStringEndsWith('(Testagent): Agent-Notiz', $notes);
+    }
+
+    #[Test]
+    public function a_repeated_note_with_the_same_idempotency_key_is_stored_once(): void
+    {
+        $url = $this->url("members/{$this->member->id}/notes");
+        $body = ['text' => 'Ruft zurück', 'confirm' => true];
+
+        $first = $this->agent()->withHeaders(['Idempotency-Key' => 'call-42'])->postJson($url, $body)->assertOk()->json('data.note');
+        $this->travel(2)->minutes();
+
+        $this->agent()->withHeaders(['Idempotency-Key' => 'call-42'])->postJson($url, $body)
+            ->assertOk()
+            ->assertHeader('Idempotent-Replayed', 'true')
+            ->assertJsonPath('data.note', $first);
+        $this->assertSame(1, substr_count((string) $this->member->fresh()->notes, 'Ruft zurück'));
+
+        $this->agent()->withHeaders(['Idempotency-Key' => 'call-43'])->postJson($url, $body)->assertOk();
+        $this->assertSame(2, substr_count((string) $this->member->fresh()->notes, 'Ruft zurück'));
+        $this->assertSame(2, AgentApiLog::where('changed_data', true)->count());
+    }
+
+    #[Test]
     public function an_executed_write_keeps_the_old_and_the_new_value(): void
     {
         $old = $this->member->city;

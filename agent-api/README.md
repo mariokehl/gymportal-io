@@ -42,6 +42,12 @@ response. For an executed write, `changed_data` is set and `changes` holds the o
 new value; for reads both stay empty. The line of an executed write is stored in the same
 transaction as the change: if it cannot be stored, the change is rolled back, and a failure
 after the commit (a listener, a mail) only changes the status of that line.
+Concurrent confirms are serialised: cancellation, pause and resume lock the membership and
+check again, so the second of two identical confirms answers 409 and sends no second mail or
+event. A note is appended to the notes as they are at that moment, and a confirm with an
+`Idempotency-Key` header is stored once per key and day; a repeat returns the first result
+with `Idempotent-Replayed: true`.
+
 Executed writes are limited per token: `AGENT_API_WRITES_PER_MINUTE` (default 30) and
 `AGENT_API_CONTRACT_CHANGES_PER_DAY` for cancellations and pauses (default 10). Beyond that a
 write answers 429 (`write_limit_reached`, `daily_contract_limit_reached`, with `retry_after`)
