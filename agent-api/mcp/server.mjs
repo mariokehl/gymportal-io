@@ -57,8 +57,8 @@ const TOOLS = [
   { name: 'list_inactive_members', description: 'Members with a running contract who have not visited for N days: candidates for churn.', props: { days: { type: 'integer' }, limit: { type: 'integer' } }, call: (a) => ['GET', 'insights/inactive-members', pick(a, ['days', 'limit'])] },
   {
     name: 'update_member_contact',
-    description: 'Change contact data of a member (phone, address, postal_code, city, country, emergency contact). The e-mail address is the member app login and can only be changed in the portal.',
-    props: { member_id: id, confirm, phone: { type: 'string' }, address: { type: 'string' }, address_addition: { type: 'string' }, postal_code: { type: 'string' }, city: { type: 'string' }, country: { type: 'string' }, emergency_contact_name: { type: 'string' }, emergency_contact_phone: { type: 'string' } },
+    description: 'Change contact data of a member (phone, address, postal_code, city, country DE/AT/CH, emergency contact). Only send the fields that change; an empty value is refused. To empty phone, address_addition or the emergency contact, name the field in clear. The e-mail address is the member app login and can only be changed in the portal.',
+    props: { member_id: id, confirm, phone: { type: 'string' }, address: { type: 'string' }, address_addition: { type: 'string' }, postal_code: { type: 'string' }, city: { type: 'string' }, country: { type: 'string', enum: ['DE', 'AT', 'CH'] }, emergency_contact_name: { type: 'string' }, emergency_contact_phone: { type: 'string' }, clear: { type: 'array', items: { type: 'string', enum: ['phone', 'address_addition', 'emergency_contact_name', 'emergency_contact_phone'] } } },
     required: ['member_id'],
     call: (a) => ['PATCH', `members/${num(a.member_id)}`, null, omit(a, ['member_id'])],
   },

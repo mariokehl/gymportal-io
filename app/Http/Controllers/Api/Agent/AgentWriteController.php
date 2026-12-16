@@ -6,6 +6,7 @@ use App\Events\ContractCancelled;
 use App\Exceptions\MembershipAlreadyCancelledException;
 use App\Exceptions\MembershipNotPausableException;
 use App\Exceptions\MembershipNotResumableException;
+use App\Http\Requests\Agent\UpdateMemberContactRequest;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Models\AgentApiLog;
@@ -44,7 +45,7 @@ class AgentWriteController extends AgentController
         'other' => 'Sonstiges',
     ];
 
-    public function updateMember(Request $request, string $memberId): JsonResponse
+    public function updateMember(UpdateMemberContactRequest $request, string $memberId): JsonResponse
     {
         $member = $this->member($request, $memberId);
 
@@ -59,21 +60,18 @@ class AgentWriteController extends AgentController
             return $this->fail('email_change_not_supported', 'The e-mail address is the member app login; change it in the portal.', 422);
         }
 
-        $validated = $request->validate([
-            'confirm' => 'nullable|boolean',
-            'phone' => 'sometimes|nullable|string|max:20',
-            'address' => 'sometimes|nullable|string|max:255',
-            'address_addition' => 'sometimes|nullable|string|max:255',
-            'postal_code' => 'sometimes|nullable|string|max:10',
-            'city' => 'sometimes|nullable|string|max:100',
-            'country' => 'sometimes|nullable|string|max:2',
-            'emergency_contact_name' => 'sometimes|nullable|string|max:255',
-            'emergency_contact_phone' => 'sometimes|nullable|string|max:20',
-        ]);
+        $validated = $request->validated();
+
+        // Emptying a field takes naming it in `clear`; a given value never empties one.
+        $values = collect($validated)->except(['confirm', 'clear'])->all();
+
+        foreach ($validated['clear'] ?? [] as $field) {
+            $values[$field] = null;
+        }
 
         $changes = [];
 
-        foreach (collect($validated)->except('confirm') as $field => $value) {
+        foreach ($values as $field => $value) {
             if ((string) $member->{$field} !== (string) $value) {
                 $changes[$field] = ['from' => $member->{$field}, 'to' => $value];
             }

@@ -78,14 +78,15 @@ paths:
                 - $ref: '#/components/schemas/Confirm'
                 - type: object
                   properties:
-                    phone: { type: string }
-                    address: { type: string }
-                    address_addition: { type: string }
-                    postal_code: { type: string }
-                    city: { type: string }
-                    country: { type: string }
-                    emergency_contact_name: { type: string }
-                    emergency_contact_phone: { type: string }
+                    phone: { type: string, minLength: 1, maxLength: 20, description: "Digits with optional +, spaces, brackets, slashes, dots, dashes" }
+                    address: { type: string, minLength: 1, maxLength: 255 }
+                    address_addition: { type: string, minLength: 1, maxLength: 255 }
+                    postal_code: { type: string, description: "5 digits for DE, 4 for AT and CH" }
+                    city: { type: string, minLength: 1, maxLength: 100 }
+                    country: { type: string, enum: [DE, AT, CH] }
+                    emergency_contact_name: { type: string, minLength: 1, maxLength: 255 }
+                    emergency_contact_phone: { type: string, minLength: 1, maxLength: 20 }
+                    clear: { type: array, items: { type: string, enum: [phone, address_addition, emergency_contact_name, emergency_contact_phone] }, description: "Fields to empty. A given value never empties a field; address, postal code, city and country cannot be emptied." }
       responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: "Nothing to change, invalid, or email sent (email_change_not_supported: the email is the login of the member app)" } }
   /members/{memberId}/notes:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]

@@ -196,7 +196,7 @@ class AgentApiTest extends TestCase
         $this->agent()->getJson($this->url("members/{$id}/contract"))->assertStatus(404);
         $this->agent()->getJson($this->url("members/{$id}/access"))->assertStatus(404);
         $this->agent()->getJson($this->url("members/{$id}/payments"))->assertStatus(404);
-        $this->agent()->patchJson($this->url("members/{$id}"), ['phone' => '1', 'confirm' => true])->assertStatus(404);
+        $this->agent()->patchJson($this->url("members/{$id}"), ['phone' => '030 123456', 'confirm' => true])->assertStatus(404);
         $this->agent()->postJson($this->url("members/{$id}/contract/cancellation"), ['confirm' => true])->assertStatus(404);
 
         $this->agent()->getJson($this->url('members/lookup?email=fremd@example.org'))
@@ -730,6 +730,57 @@ class AgentApiTest extends TestCase
         $this->agent()->patchJson($url, ['status' => 'inactive', 'member_number' => 'X', 'confirm' => true])->assertStatus(422);
         $this->assertSame('active', $this->member->fresh()->status);
         $this->assertSame('M-1001', $this->member->fresh()->member_number);
+    }
+
+    #[Test]
+    public function an_empty_value_never_wipes_contact_data(): void
+    {
+        $url = $this->url("members/{$this->member->id}");
+        $this->member->update(['address' => 'Dorfstraße 1', 'postal_code' => '15827', 'city' => 'Blankenfelde', 'country' => 'DE']);
+
+        foreach ([['phone' => null], ['phone' => ''], ['address' => null], ['city' => ''], ['emergency_contact_phone' => null]] as $body) {
+            $this->agent()->patchJson($url, $body + ['confirm' => true])->assertStatus(422)->assertJsonValidationErrors(array_keys($body));
+        }
+
+        $fresh = $this->member->fresh();
+        $this->assertSame('0171 2345678', $fresh->phone);
+        $this->assertSame('Dorfstraße 1', $fresh->address);
+        $this->assertSame('Blankenfelde', $fresh->city);
+
+        // Emptying works only by naming an optional field in `clear`.
+        $this->agent()->patchJson($url, ['clear' => ['address'], 'confirm' => true])->assertStatus(422)->assertJsonValidationErrors(['clear.0']);
+        $this->agent()->patchJson($url, ['clear' => ['phone'], 'phone' => '030 123456', 'confirm' => true])->assertStatus(422)->assertJsonValidationErrors(['clear']);
+
+        $this->agent()->patchJson($url, ['clear' => ['phone']])
+            ->assertOk()
+            ->assertJsonPath('data.changes.phone.from', '0171 2345678')
+            ->assertJsonPath('data.changes.phone.to', null);
+        $this->agent()->patchJson($url, ['clear' => ['phone'], 'confirm' => true])->assertOk();
+        $this->assertNull($this->member->fresh()->phone);
+        $this->assertSame('Dorfstraße 1', $this->member->fresh()->address);
+    }
+
+    #[Test]
+    public function contact_data_follows_the_formats_of_the_portal(): void
+    {
+        $url = $this->url("members/{$this->member->id}");
+
+        foreach ([
+            ['country' => 'Germany'],
+            ['country' => 'XX'],
+            ['country' => 'de'],
+            ['postal_code' => '1446', 'country' => 'DE'],
+            ['postal_code' => '14467', 'country' => 'AT'],
+            ['postal_code' => 'ABCDE'],
+            ['phone' => 'call me maybe'],
+            ['emergency_contact_phone' => '+49 (0) 30 1234567890123'],
+        ] as $body) {
+            $this->agent()->patchJson($url, $body)->assertStatus(422);
+        }
+
+        $this->agent()->patchJson($url, ['postal_code' => '14467', 'country' => 'DE', 'phone' => '+49 (0)331 12-34/5', 'confirm' => true])->assertOk();
+        $this->agent()->patchJson($url, ['postal_code' => '6020', 'country' => 'AT', 'confirm' => true])->assertOk();
+        $this->assertSame('AT', $this->member->fresh()->country);
     }
 
     #[Test]
