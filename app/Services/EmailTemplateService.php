@@ -167,6 +167,25 @@ class EmailTemplateService
                     Dein [Fitnessstudio-Name] Team</p>
                 ',
             ],
+            'pause' => [
+                'name' => 'Pausen-Bestätigung',
+                'subject' => 'Bestätigung deiner Vertragspause - [Fitnessstudio-Name]',
+                'body' => '
+                    <p>Hallo [Vorname],</p>
+
+                    <p>wir haben eine Pause für deinen Vertrag eingetragen.</p>
+
+                    <p><strong>Deine Pause im Überblick:</strong><br>
+                    Vertrag: [Tarif-Name] (Vertragsnummer [Vertragsnummer])<br>
+                    Pause vom [Pausenbeginn] bis [Pausenende]<br>
+                    Neues Vertragsende: [Vertragsende]</p>
+
+                    <p>Wenn du diese Pause nicht veranlasst hast, melde dich bitte bei uns, indem du auf diese E-Mail antwortest.</p>
+
+                    <p>Sportliche Grüße<br>
+                    Dein [Fitnessstudio-Name] Team</p>
+                ',
+            ],
             'invoice' => [
                 'name' => 'Rechnungs-E-Mail',
                 'subject' => 'Deine Rechnung von [Fitnessstudio-Name]',
@@ -501,6 +520,20 @@ class EmailTemplateService
             '[Vertragsnummer]' => (string) $membership->id,
             '[Tarif-Name]' => $membership->membershipPlan?->name ?? '',
             '[Enddatum]' => $endDate,
+        ];
+    }
+
+    /**
+     * Placeholders of a confirmed pause: period and the contract end it moved to.
+     */
+    public function buildPausePlaceholders(Membership $membership): array
+    {
+        return [
+            '[Pausenbeginn]' => $membership->pause_start_date?->format('d.m.Y') ?? '',
+            '[Pausenende]' => $membership->pause_end_date?->format('d.m.Y') ?? '',
+            '[Vertragsende]' => $membership->end_date?->format('d.m.Y') ?? 'unbefristet',
+            '[Vertragsnummer]' => (string) $membership->id,
+            '[Tarif-Name]' => $membership->membershipPlan?->name ?? '',
         ];
     }
 

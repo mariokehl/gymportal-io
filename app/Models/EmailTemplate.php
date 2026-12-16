@@ -33,6 +33,7 @@ class EmailTemplate extends Model
         'confirmation' => 'Bestätigung',
         'reminder' => 'Erinnerung',
         'cancellation' => 'Kündigung',
+        'pause' => 'Vertragspause',
         'invoice' => 'Rechnung',
         'payment_failed' => 'Zahlung fehlgeschlagen',
         'dunning_level_1' => 'Zahlungserinnerung',

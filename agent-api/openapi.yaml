@@ -116,7 +116,7 @@ paths:
   /members/{memberId}/contract/cancellation:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     post:
-      summary: Regular cancellation at the next possible date
+      summary: "Regular cancellation at the next possible date; the member always gets the confirmation mail"
       x-ability: contracts.write
       requestBody:
         content:
@@ -128,13 +128,12 @@ paths:
                   properties:
                     reason: { type: string, enum: [move, financial, health, dissatisfied, no_time, other] }
                     note: { type: string }
-                    send_confirmation: { type: boolean }
                     expected_effective_date: { type: string, format: date, description: "Required with confirm=true: effective_date from the preview" }
       responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "Already cancelled, or effective_date_changed: the date is no longer the one from the preview" }, '422': { description: "No contract that can be cancelled, or expected_effective_date missing" } }
   /members/{memberId}/contract/pause:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     post:
-      summary: Pause the contract
+      summary: "Pause the contract; the member always gets a confirmation mail"
       x-ability: contracts.write
       requestBody:
         content:

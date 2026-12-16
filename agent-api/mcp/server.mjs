@@ -65,8 +65,8 @@ const TOOLS = [
   { name: 'add_member_note', description: 'Append a dated note to the member record.', props: { member_id: id, confirm, text: { type: 'string' } }, required: ['member_id', 'text'], call: (a) => ['POST', `members/${num(a.member_id)}/notes`, null, omit(a, ['member_id'])] },
   {
     name: 'cancel_contract',
-    description: 'Ordinary cancellation to the next possible date. reason: move | financial | health | dissatisfied | no_time | other.',
-    props: { member_id: id, confirm, reason: { type: 'string' }, note: { type: 'string' }, send_confirmation: { type: 'boolean', description: 'Send the confirmation mail to the member.' }, expected_effective_date: { type: 'string', description: 'Required with confirm=true: the effective_date from the preview. If it moved, nothing is stored and the new date comes back.' } },
+    description: 'Ordinary cancellation to the next possible date. reason: move | financial | health | dissatisfied | no_time | other. The member always gets the confirmation mail.',
+    props: { member_id: id, confirm, reason: { type: 'string' }, note: { type: 'string' }, expected_effective_date: { type: 'string', description: 'Required with confirm=true: the effective_date from the preview. If it moved, nothing is stored and the new date comes back.' } },
     required: ['member_id'],
     call: (a) => ['POST', `members/${num(a.member_id)}/contract/cancellation`, null, omit(a, ['member_id'])],
   },

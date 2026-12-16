@@ -3,9 +3,12 @@
 namespace Tests\Feature\Api\Agent;
 
 use App\Events\ContractCancelled;
+use App\Mail\CancellationConfirmationMail;
+use App\Mail\PauseConfirmationMail;
 use App\Models\Addon;
 use App\Models\AgentApiLog;
 use App\Models\CheckIn;
+use App\Models\EmailTemplate;
 use App\Models\Gym;
 use App\Models\GymApiClient;
 use App\Models\GymLegalUrl;
@@ -711,6 +714,67 @@ class AgentApiTest extends TestCase
 
         $this->agent()->postJson($url, $body + ['confirm' => true, 'expected_end_date' => $newEnd])->assertOk();
         $this->assertSame($newEnd, substr((string) $this->membership->fresh()->getRawOriginal('end_date'), 0, 10));
+    }
+
+    #[Test]
+    public function the_member_is_always_told_about_a_cancellation_or_a_pause(): void
+    {
+        $expected = $this->membership->fresh()->nextPossibleCancellationDate();
+        $cancel = $this->url("members/{$this->member->id}/contract/cancellation");
+
+        $this->agent()->postJson($cancel, ['reason' => 'move'])->assertOk()->assertJsonPath('data.cancellation.confirmation_mail', true);
+        Mail::assertNothingSent();
+
+        $this->agent()->postJson($cancel, ['confirm' => true, 'expected_effective_date' => $expected, 'send_confirmation' => false])->assertOk();
+        Mail::assertSent(CancellationConfirmationMail::class, fn ($mail) => $mail->member->is($this->member));
+
+        $other = Member::factory()->create(['gym_id' => $this->gym->id, 'status' => 'active', 'first_name' => 'Lea']);
+        $contract = Membership::factory()->create([
+            'member_id' => $other->id,
+            'membership_plan_id' => $this->plan->id,
+            'status' => 'active',
+            'end_date' => today()->addMonths(6)->toDateString(),
+        ]);
+        $pause = $this->url("members/{$other->id}/contract/pause");
+        $body = ['start_date' => today()->addDay()->toDateString(), 'end_date' => today()->addDay()->addMonth()->toDateString()];
+
+        $newEnd = $this->agent()->postJson($pause, $body)->assertOk()->json('data.pause.contract_end_date.to');
+        Mail::assertNotSent(PauseConfirmationMail::class);
+
+        $this->agent()->postJson($pause, $body + ['confirm' => true, 'expected_end_date' => $newEnd])->assertOk();
+        Mail::assertSent(PauseConfirmationMail::class, function (PauseConfirmationMail $mail) use ($contract, $newEnd) {
+            $html = $mail->render();
+
+            return $mail->membership->is($contract)
+                && str_contains($html, 'Hallo Lea')
+                && str_contains($html, today()->addDay()->format('d.m.Y'))
+                && str_contains($html, Carbon::parse($newEnd)->format('d.m.Y'));
+        });
+    }
+
+    #[Test]
+    public function the_pause_mail_follows_the_gyms_own_template(): void
+    {
+        EmailTemplate::create([
+            'gym_id' => $this->gym->id,
+            'name' => 'Pause',
+            'type' => 'pause',
+            'subject' => 'Pause für [Vorname]',
+            'body' => '<p>[Pausenbeginn] bis [Pausenende], Vertrag [Tarif-Name] bis [Vertragsende]</p>',
+            'is_active' => true,
+            'is_default' => true,
+        ]);
+        $this->membership->update([
+            'pause_start_date' => '2027-02-01',
+            'pause_end_date' => '2027-03-01',
+            'end_date' => '2027-12-31',
+        ]);
+
+        $mail = new PauseConfirmationMail($this->member, $this->membership->fresh(), $this->gym);
+
+        $this->assertSame('Pause für '.$this->member->first_name, $mail->envelope()->subject);
+        $this->assertStringContainsString('01.02.2027 bis 01.03.2027, Vertrag Flex 12 bis 31.12.2027', $mail->render());
+        $this->assertArrayHasKey('pause', EmailTemplate::TYPES);
     }
 
     #[Test]

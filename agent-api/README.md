@@ -42,6 +42,10 @@ response. For an executed write, `changed_data` is set and `changes` holds the o
 new value; for reads both stay empty. The line of an executed write is stored in the same
 transaction as the change: if it cannot be stored, the change is rolled back, and a failure
 after the commit (a listener, a mail) only changes the status of that line.
+A confirmed cancellation always sends the cancellation confirmation to the member (§ 312k
+BGB), a confirmed pause a pause confirmation (template type `pause`, editable in the e-mail
+templates of the gym), so a member learns about every contract change made on their behalf.
+
 Concurrent confirms are serialised: cancellation, pause and resume lock the membership and
 check again, so the second of two identical confirms answers 409 and sends no second mail or
 event. A note is appended to the notes as they are at that moment, and a confirm with an
@@ -115,7 +119,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 # Execute
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     -d '{"reason":"move","confirm":true,"expected_effective_date":"2027-01-31","send_confirmation":true}' \
+     -d '{"reason":"move","confirm":true,"expected_effective_date":"2027-01-31"}' \
      "$URL/api/v1/agent/members/7/contract/cancellation"
 ```
 

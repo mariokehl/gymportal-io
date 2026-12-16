@@ -9,6 +9,7 @@ use App\Exceptions\MembershipNotResumableException;
 use App\Http\Requests\Agent\UpdateMemberContactRequest;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
+use App\Mail\PauseConfirmationMail;
 use App\Models\AgentApiLog;
 use App\Models\Member;
 use App\Notifications\AgentWriteLimitReachedNotification;
@@ -204,7 +205,6 @@ class AgentWriteController extends AgentController
             'confirm' => 'nullable|boolean',
             'reason' => 'nullable|string|in:'.implode(',', array_keys(self::CANCELLATION_REASONS)),
             'note' => 'nullable|string|max:255',
-            'send_confirmation' => 'nullable|boolean',
             'expected_effective_date' => 'nullable|date_format:Y-m-d',
         ]);
 
@@ -230,14 +230,14 @@ class AgentWriteController extends AgentController
         $note = trim($validated['note'] ?? '');
         $reasonText = self::CANCELLATION_REASONS[$reasonKey]
             .' ('.($note !== '' ? $note : 'Ordentliche Kündigung über Agent-API').')';
-        $sendConfirmation = $request->boolean('send_confirmation');
-
         $effect = [
             'membership_id' => $membership->id,
             'plan' => $membership->membershipPlan?->name,
             'effective_date' => $effectiveDate,
             'reason' => $reasonText,
-            'confirmation_mail' => $sendConfirmation,
+            // Always: the member must learn about a cancellation made on their
+            // behalf, and § 312k BGB asks for a confirmation in text form.
+            'confirmation_mail' => true,
         ];
 
         if (! $this->confirmed($request)) {
@@ -287,12 +287,10 @@ class AgentWriteController extends AgentController
         $membership = $membership->fresh();
 
         // After the commit, so a mail failure cannot undo a stored cancellation.
-        if ($sendConfirmation) {
-            $mailDispatcher->sendToMember(
-                $member,
-                new CancellationConfirmationMail($member, $membership, $member->gym),
-            );
-        }
+        $mailDispatcher->sendToMember(
+            $member,
+            new CancellationConfirmationMail($member, $membership, $member->gym),
+        );
 
         ContractCancelled::dispatch($member, $membership, $member->gym);
 
@@ -303,8 +301,12 @@ class AgentWriteController extends AgentController
         ]);
     }
 
-    public function pause(Request $request, string $memberId, MembershipService $membershipService): JsonResponse
-    {
+    public function pause(
+        Request $request,
+        string $memberId,
+        MembershipService $membershipService,
+        MemberMailDispatcher $mailDispatcher,
+    ): JsonResponse {
         $member = $this->member($request, $memberId);
 
         if (! $member) {
@@ -375,6 +377,8 @@ class AgentWriteController extends AgentController
             'starts_today' => $start->isToday(),
             // The contract end moves back by the pause, in whole months.
             'contract_end_date' => ['from' => $currentEndDate, 'to' => $newEndDate],
+            // Always, so a member learns about a pause made on their behalf.
+            'confirmation_mail' => true,
         ];
 
         if (! $this->confirmed($request)) {
@@ -424,6 +428,12 @@ class AgentWriteController extends AgentController
             // on the locked row.
             return $this->fail('not_pausable', $e->getMessage(), 409);
         }
+
+        // After the commit, so a mail failure cannot undo a stored pause.
+        $mailDispatcher->sendToMember(
+            $member,
+            new PauseConfirmationMail($member, $membership->fresh()->loadMissing('membershipPlan'), $member->gym),
+        );
 
         return $this->ok([
             'preview' => false,
