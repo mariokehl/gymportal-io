@@ -787,6 +787,15 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function validation_errors_are_json_even_without_an_accept_header(): void
+    {
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->token])
+            ->post($this->url("members/{$this->member->id}/contract/pause"), ['start_date' => 'soon'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['start_date', 'end_date']);
+    }
+
+    #[Test]
     public function the_artisan_command_issues_a_working_token(): void
     {
         $this->artisan('agent:token', [

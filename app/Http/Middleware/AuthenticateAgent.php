@@ -26,6 +26,11 @@ class AuthenticateAgent
 
     public function handle(Request $request, Closure $next, ?string $ability = null): Response
     {
+        // Agents do not always send Accept: application/json. Without it a
+        // validation error would answer with a redirect to the portal instead
+        // of the 422 the agent can read.
+        $request->headers->set('Accept', 'application/json');
+
         $throttleKey = 'agent-auth:'.$request->ip();
 
         if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_FAILURES_PER_IP)) {
