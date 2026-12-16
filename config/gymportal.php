@@ -29,6 +29,9 @@ return [
     'agent' => [
         // Longest pause an agent may set, in months. Longer ones go through the portal.
         'pause_max_months' => (int) env('AGENT_API_PAUSE_MAX_MONTHS', 3),
+
+        // Days the audit log (agent_api_logs) is kept before model:prune deletes it.
+        'log_retention_days' => (int) env('AGENT_API_LOG_RETENTION_DAYS', 180),
     ],
 
 ];

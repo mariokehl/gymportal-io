@@ -903,6 +903,49 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function a_note_is_logged_without_the_earlier_notes(): void
+    {
+        $this->member->update(['notes' => 'Knie-OP im März, bitte kein Beinprogramm']);
+
+        $this->agent()->postJson($this->url("members/{$this->member->id}/notes"), ['text' => 'Ruft zurück', 'confirm' => true])->assertOk();
+
+        $line = AgentApiLog::where('changed_data', true)->sole();
+        $this->assertSame(['notes'], array_keys($line->changes));
+        $this->assertSame(['appended'], array_keys($line->changes['notes']));
+        $this->assertStringEndsWith('(Testagent): Ruft zurück', $line->changes['notes']['appended']);
+        $this->assertStringNotContainsString('Knie', json_encode($line->changes));
+    }
+
+    #[Test]
+    public function the_audit_log_is_pruned_after_the_retention_period(): void
+    {
+        $this->agent()->getJson($this->url('health'))->assertOk();
+        $this->agent()->getJson($this->url('plans'))->assertOk();
+        [$old, $recent] = AgentApiLog::orderBy('id')->get()->all();
+        $old->forceFill(['created_at' => now()->subDays(181)])->save();
+        $recent->forceFill(['created_at' => now()->subDays(179)])->save();
+
+        $this->artisan('model:prune', ['--model' => [AgentApiLog::class]])->assertSuccessful();
+
+        $this->assertSame([$recent->id], AgentApiLog::pluck('id')->all());
+
+        $this->artisan('schedule:list')->expectsOutputToContain('AgentApiLog');
+    }
+
+    #[Test]
+    public function deleting_a_member_removes_the_values_from_the_audit_log(): void
+    {
+        $this->agent()->patchJson($this->url("members/{$this->member->id}"), ['city' => 'Potsdam', 'confirm' => true])->assertOk();
+        $this->assertNotNull(AgentApiLog::where('changed_data', true)->sole()->changes);
+
+        $this->member->delete();
+
+        $line = AgentApiLog::where('changed_data', true)->sole();
+        $this->assertNull($line->changes);
+        $this->assertSame($this->member->id, $line->member_id);
+    }
+
+    #[Test]
     public function the_artisan_command_issues_a_working_token(): void
     {
         $this->artisan('agent:token', [

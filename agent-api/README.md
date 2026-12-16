@@ -42,6 +42,9 @@ response. For an executed write, `changed_data` is set and `changes` holds the o
 new value; for reads both stay empty. The line of an executed write is stored in the same
 transaction as the change: if it cannot be stored, the change is rolled back, and a failure
 after the commit (a listener, a mail) only changes the status of that line.
+For a note only the appended line is kept, never the earlier notes. Lines are deleted after
+`AGENT_API_LOG_RETENTION_DAYS` days (default 180, daily `model:prune`), and the values in
+`changes` are removed when the member is deleted.
 
 ## Endpoints
 

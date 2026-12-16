@@ -117,7 +117,9 @@ class AgentWriteController extends AgentController
             $previous = $member->notes;
             $member->update(['notes' => ($previous ? $previous."\n" : '').$line]);
 
-            $this->recordWrite($request, 'note added to member', ['notes' => ['from' => $previous, 'to' => $member->notes]]);
+            // Only the new line: the earlier notes may hold health reasons and
+            // would grow the log with every call.
+            $this->recordWrite($request, 'note added to member', ['notes' => ['appended' => $line]]);
         });
 
         return $this->ok(['preview' => false, 'note' => $line]);

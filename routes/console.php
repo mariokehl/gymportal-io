@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AgentApiLog;
 use App\Models\MemberAccessConfig;
 use App\Models\MemberBlocklist;
 use App\Services\SchedulerHealthCheckService;
@@ -150,6 +151,17 @@ Schedule::call(function () {
     ->at('04:00')
     ->timezone('Europe/Berlin')
     ->name('fraud.cleanup')
+    ->withoutOverlapping();
+
+// ===================================
+// AGENT API: AUDIT LOG RETENTION
+// ===================================
+
+// Deletes agent_api_logs lines older than gymportal.agent.log_retention_days
+Schedule::command('model:prune', ['--model' => [AgentApiLog::class]])
+    ->dailyAt('03:40')
+    ->timezone('Europe/Berlin')
+    ->name('agent-api.prune-logs')
     ->withoutOverlapping();
 
 // ===================================
