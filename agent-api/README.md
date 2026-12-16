@@ -31,7 +31,10 @@ that the portal and the member app use.
    the preview (`"preview": true`) and changes nothing, so the agent can show the person the
    exact effect before anything is saved. `confirm` only counts in the JSON body, never in
    the URL. When confirming, a cancellation repeats the date from the preview
-   (`expected_effective_date`); if that date has moved, nothing is saved (409).
+   (`expected_effective_date`) and a pause the new contract end (`expected_end_date`);
+   if that date has moved, nothing is saved (409). A pause is refused with 409 while
+   another pause is scheduled or the contract is cancelled, and an agent may pause for
+   at most `AGENT_API_PAUSE_MAX_MONTHS` months (default 3).
 
 On top of that there is an audit log: every request is written to `agent_api_logs` (who,
 what, which member, status code, whether data was changed), without the content of the

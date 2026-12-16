@@ -643,6 +643,76 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function a_second_pause_or_a_pause_of_a_cancelled_contract_is_a_conflict(): void
+    {
+        $this->membership->update(['end_date' => today()->addMonths(10)->toDateString()]);
+        $url = $this->url("members/{$this->member->id}/contract/pause");
+        $body = ['start_date' => today()->addWeek()->toDateString(), 'end_date' => today()->addWeek()->addMonth()->toDateString()];
+
+        $newEnd = $this->agent()->postJson($url, $body)->assertOk()->json('data.pause.contract_end_date.to');
+        $this->agent()->postJson($url, $body + ['confirm' => true, 'expected_end_date' => $newEnd])->assertOk();
+
+        $endOf = fn (Membership $m) => substr((string) $m->fresh()->getRawOriginal('end_date'), 0, 10);
+        $this->assertSame($newEnd, $endOf($this->membership));
+        $this->assertSame('active', $this->membership->fresh()->status);
+
+        // A retry of the same confirmation must not extend the contract twice.
+        $this->agent()->postJson($url, $body + ['confirm' => true, 'expected_end_date' => $newEnd])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'pause_already_scheduled')
+            ->assertJsonPath('error.pause.start_date', $body['start_date']);
+        $this->assertSame($newEnd, $endOf($this->membership));
+
+        $cancelled = Member::factory()->create(['gym_id' => $this->gym->id, 'status' => 'active']);
+        $contract = Membership::factory()->create([
+            'member_id' => $cancelled->id,
+            'membership_plan_id' => $this->plan->id,
+            'start_date' => now()->subYear()->toDateString(),
+            'end_date' => today()->addMonths(2)->toDateString(),
+            'cancellation_date' => today()->addMonths(2)->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $this->agent()->postJson($this->url("members/{$cancelled->id}/contract/pause"), $body + ['confirm' => true])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'cancellation_pending');
+        $this->assertSame(today()->addMonths(2)->toDateString(), $endOf($contract));
+        $this->assertNull($contract->fresh()->pause_start_date);
+    }
+
+    #[Test]
+    public function an_agent_pause_is_capped_and_bound_to_the_preview(): void
+    {
+        $this->membership->update(['end_date' => today()->addMonths(10)->toDateString()]);
+        $url = $this->url("members/{$this->member->id}/contract/pause");
+        $start = today()->addDay();
+
+        $this->agent()->postJson($url, ['start_date' => $start->toDateString(), 'end_date' => '2099-12-31', 'confirm' => true])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'pause_too_long')
+            ->assertJsonPath('error.max_months', 3);
+
+        $body = ['start_date' => $start->toDateString(), 'end_date' => $start->copy()->addMonths(3)->toDateString()];
+        $newEnd = $this->agent()->postJson($url, $body)->assertOk()->json('data.pause.contract_end_date.to');
+        $this->assertSame(today()->addMonths(10)->toDateString(), $this->agent()->postJson($url, $body)->json('data.pause.contract_end_date.from'));
+
+        $this->agent()->postJson($url, $body + ['confirm' => true])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'expected_end_date_required');
+
+        $this->agent()->postJson($url, $body + ['confirm' => true, 'expected_end_date' => today()->addMonths(10)->toDateString()])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'end_date_changed')
+            ->assertJsonPath('error.pause.contract_end_date.to', $newEnd);
+
+        $this->assertNull($this->membership->fresh()->pause_start_date);
+        $this->assertSame(today()->addMonths(10)->toDateString(), substr((string) $this->membership->fresh()->getRawOriginal('end_date'), 0, 10));
+
+        $this->agent()->postJson($url, $body + ['confirm' => true, 'expected_end_date' => $newEnd])->assertOk();
+        $this->assertSame($newEnd, substr((string) $this->membership->fresh()->getRawOriginal('end_date'), 0, 10));
+    }
+
+    #[Test]
     public function contact_data_changes_are_previewed_then_stored(): void
     {
         $url = $this->url("members/{$this->member->id}");

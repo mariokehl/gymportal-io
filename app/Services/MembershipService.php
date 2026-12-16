@@ -281,10 +281,7 @@ class MembershipService
 
             // Extend the contract end date by the pause duration
             if ($membership->end_date) {
-                $attributes['end_date'] = $this->extendEndDate(
-                    $membership,
-                    $this->pauseMonths($pauseStart, $pauseEnd),
-                );
+                $attributes['end_date'] = $this->endDateAfterPause($membership, $pauseStart, $pauseEnd);
             }
 
             $membership->update($attributes);
@@ -298,6 +295,29 @@ class MembershipService
 
             return $membership;
         });
+    }
+
+    /**
+     * The contract end date a pause would lead to, without storing anything,
+     * so a caller can show it before the pause is confirmed. Null for a
+     * membership without an end date.
+     */
+    public function endDateAfterPause(
+        Membership $membership,
+        Carbon|string $pauseStartDate,
+        Carbon|string $pauseEndDate,
+    ): ?Carbon {
+        if (! $membership->end_date) {
+            return null;
+        }
+
+        return $this->extendEndDate(
+            $membership,
+            $this->pauseMonths(
+                Carbon::parse($pauseStartDate)->startOfDay(),
+                Carbon::parse($pauseEndDate)->startOfDay(),
+            ),
+        );
     }
 
     /**

@@ -15,4 +15,20 @@ return [
 
     'guests_url' => env('GUESTS_URL', 'https://guests.gymportal.io'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Agent API
+    |--------------------------------------------------------------------------
+    |
+    | Limits for writes by AI agents and other automations. They are stricter
+    | than the portal on purpose: an agent can retry, loop or be talked into
+    | something, a member of staff clicking in the portal cannot.
+    |
+    */
+
+    'agent' => [
+        // Longest pause an agent may set, in months. Longer ones go through the portal.
+        'pause_max_months' => (int) env('AGENT_API_PAUSE_MAX_MONTHS', 3),
+    ],
+
 ];

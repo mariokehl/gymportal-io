@@ -140,9 +140,10 @@ paths:
                   required: [start_date, end_date]
                   properties:
                     start_date: { type: string, format: date }
-                    end_date: { type: string, format: date }
+                    end_date: { type: string, format: date, description: "At most pause_max_months (default 3) after start_date" }
                     reason: { type: string }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: "Cannot be paused, or invalid date" } }
+                    expected_end_date: { type: string, format: date, description: "Required with confirm=true when the contract has an end date: contract_end_date.to from the preview" }
+      responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "pause_already_scheduled, cancellation_pending, end_date_changed (the contract end after the pause is no longer the one from the preview) or not_pausable (a concurrent request paused it first)" }, '422': { description: "Cannot be paused, pause_too_long, expected_end_date_required, or invalid date" } }
   /members/{memberId}/contract/resume:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     post:

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Agent;
 
 use App\Events\ContractCancelled;
+use App\Exceptions\MembershipNotPausableException;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Models\Member;
@@ -297,6 +298,7 @@ class AgentWriteController extends AgentController
             'start_date' => 'required|date|after_or_equal:today',
             'end_date' => 'required|date|after:start_date',
             'reason' => 'nullable|string|max:500',
+            'expected_end_date' => 'nullable|date_format:Y-m-d',
         ]);
 
         $membership = $member->activeMembership();
@@ -311,31 +313,86 @@ class AgentWriteController extends AgentController
             return $this->fail('free_period_running', 'The member is in a free period; pause the contract in the portal.', 422);
         }
 
+        // A retried or second confirm must not replace a scheduled pause and
+        // extend the end date again, and a pause must not move the end date
+        // past a pending cancellation. Both are conflicts with the stored state.
+        if ($membership->hasOpenPause()) {
+            return $this->fail('pause_already_scheduled', 'A pause is already scheduled or running for this membership.', 409, [
+                'pause' => [
+                    'start_date' => $this->dateString($membership->getRawOriginal('pause_start_date')),
+                    'end_date' => $this->dateString($membership->getRawOriginal('pause_end_date')),
+                ],
+            ]);
+        }
+
+        if ($membership->cancellation_date) {
+            return $this->fail('cancellation_pending', 'The membership is cancelled; a pause would move its end past the cancellation date.', 409, [
+                'cancellation_date' => $this->dateString($membership->getRawOriginal('cancellation_date')),
+            ]);
+        }
+
         $eligibility = $membershipService->checkPauseEligibility($membership);
 
         if (! $eligibility['eligible']) {
             return $this->fail('not_eligible', (string) $eligibility['reason'], 422);
         }
 
+        $start = Carbon::parse($validated['start_date'])->startOfDay();
+        $end = Carbon::parse($validated['end_date'])->startOfDay();
+        $maxMonths = (int) config('gymportal.agent.pause_max_months');
+
+        if ($end->gt($start->copy()->addMonths($maxMonths))) {
+            return $this->fail('pause_too_long', "An agent may pause a contract for at most {$maxMonths} months; longer pauses go through the portal.", 422, [
+                'max_months' => $maxMonths,
+            ]);
+        }
+
+        $currentEndDate = $this->dateString($membership->getRawOriginal('end_date'));
+        $newEndDate = $membershipService->endDateAfterPause($membership, $start, $end)?->toDateString();
+
         $effect = [
             'membership_id' => $membership->id,
-            'start_date' => Carbon::parse($validated['start_date'])->toDateString(),
-            'end_date' => Carbon::parse($validated['end_date'])->toDateString(),
-            'starts_today' => Carbon::parse($validated['start_date'])->isToday(),
+            'start_date' => $start->toDateString(),
+            'end_date' => $end->toDateString(),
+            'starts_today' => $start->isToday(),
+            // The contract end moves back by the pause, in whole months.
+            'contract_end_date' => ['from' => $currentEndDate, 'to' => $newEndDate],
         ];
 
         if (! $this->confirmed($request)) {
             return $this->ok(['preview' => true, 'pause' => $effect]);
         }
 
-        $previousEndDate = $this->dateString($membership->getRawOriginal('end_date'));
+        // Like a cancellation, the confirmation names the outcome of the
+        // preview. A contract without an end date has none to name.
+        if ($newEndDate !== null) {
+            if (empty($validated['expected_end_date'])) {
+                return $this->fail('expected_end_date_required', 'Confirm with expected_end_date set to contract_end_date.to of the preview.', 422, [
+                    'pause' => $effect,
+                ]);
+            }
 
-        $membership = $membershipService->pause(
-            $membership,
-            $validated['start_date'],
-            $validated['end_date'],
-            ($validated['reason'] ?? 'Pause').' (Agent-API: '.$this->client($request)->name.')',
-        );
+            if ($validated['expected_end_date'] !== $newEndDate) {
+                return $this->fail('end_date_changed', 'The contract end date after the pause is no longer the one of the preview.', 409, [
+                    'pause' => $effect,
+                ]);
+            }
+        }
+
+        $previousEndDate = $currentEndDate;
+
+        try {
+            $membership = $membershipService->pause(
+                $membership,
+                $start,
+                $end,
+                ($validated['reason'] ?? 'Pause').' (Agent-API: '.$this->client($request)->name.')',
+            );
+        } catch (MembershipNotPausableException $e) {
+            // A concurrent request paused it first; the service checked again
+            // on the locked row.
+            return $this->fail('not_pausable', $e->getMessage(), 409);
+        }
 
         $this->markChanged($request, 'membership '.$membership->id.' paused '.$effect['start_date'].' to '.$effect['end_date'], [
             'pause' => ['from' => null, 'to' => [$effect['start_date'], $effect['end_date']]],
