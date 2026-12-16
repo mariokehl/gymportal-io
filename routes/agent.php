@@ -37,7 +37,6 @@ Route::prefix('members/{memberId}')->where(['memberId' => '[0-9]+'])->name('memb
     Route::patch('/', [AgentWriteController::class, 'updateMember'])->middleware('agent.auth:members.write')->name('update');
     Route::post('notes', [AgentWriteController::class, 'addNote'])->middleware('agent.auth:members.write')->name('notes.store');
     Route::post('contract/cancellation', [AgentWriteController::class, 'cancel'])->middleware('agent.auth:contracts.write')->name('contract.cancel');
-    Route::delete('contract/cancellation', [AgentWriteController::class, 'revokeCancellation'])->middleware('agent.auth:contracts.write')->name('contract.revoke-cancellation');
     Route::post('contract/pause', [AgentWriteController::class, 'pause'])->middleware('agent.auth:contracts.write')->name('contract.pause');
     Route::post('contract/resume', [AgentWriteController::class, 'resume'])->middleware('agent.auth:contracts.write')->name('contract.resume');
 });

@@ -230,61 +230,6 @@ class AgentWriteController extends AgentController
         ]);
     }
 
-    public function revokeCancellation(Request $request, string $memberId, MembershipService $membershipService): JsonResponse
-    {
-        $member = $this->member($request, $memberId);
-
-        if (! $member) {
-            return $this->memberNotFound();
-        }
-
-        $request->validate(['confirm' => 'nullable|boolean']);
-
-        $membership = $member->memberships()
-            ->whereNotNull('cancellation_date')
-            ->whereIn('status', ['active', 'paused'])
-            ->orderByDesc('start_date')
-            ->first();
-
-        if (! $membership) {
-            return $this->fail('no_pending_cancellation', 'There is no cancellation that could still be revoked.', 422);
-        }
-
-        $effect = [
-            'membership_id' => $membership->id,
-            'revoked_effective_date' => $this->dateString($membership->getRawOriginal('cancellation_date')),
-        ];
-
-        if (! $this->confirmed($request)) {
-            return $this->ok(['preview' => true, 'revocation' => $effect]);
-        }
-
-        $previousReason = $membership->cancellation_reason;
-
-        DB::transaction(function () use ($membership, $membershipService, $request) {
-            $membership->update([
-                'cancellation_date' => null,
-                'cancellation_reason' => null,
-                'cancellation_received_at' => null,
-                'notes' => ($membership->notes ? $membership->notes."\n" : '')
-                    .'Kündigung zurückgenommen am '.now()->format('d.m.Y').' über Agent-API ('.$this->client($request)->name.')',
-            ]);
-
-            $membershipService->restoreAddonsCancelledWithMembership($membership);
-        });
-
-        $this->markChanged($request, 'cancellation of membership '.$membership->id.' revoked', [
-            'cancellation_date' => ['from' => $effect['revoked_effective_date'], 'to' => null],
-            'cancellation_reason' => ['from' => $previousReason, 'to' => null],
-        ]);
-
-        return $this->ok([
-            'preview' => false,
-            'revocation' => $effect,
-            'membership' => $this->presentMembership($membership->fresh()->loadMissing('membershipPlan')),
-        ]);
-    }
-
     public function pause(Request $request, string $memberId, MembershipService $membershipService): JsonResponse
     {
         $member = $this->member($request, $memberId);

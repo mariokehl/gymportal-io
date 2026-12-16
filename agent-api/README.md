@@ -2,7 +2,7 @@
 
 An interface through which AI agents and automations access **one gym** on gymportal.io:
 answering questions about members, contracts, access, payments and occupancy, and, if
-wanted, writing (change contact data, cancel, withdraw a cancellation, pause, resume, add a
+wanted, writing (change contact data, cancel, pause, resume, add a
 note).
 
 Built on top of [mariokehl/gymportal-io](https://github.com/mariokehl/gymportal-io), based on
@@ -65,7 +65,6 @@ Base: `/api/v1/agent`, authentication via `Authorization: Bearer <token>`. Fully
 | PATCH | `/members/{id}` | `members.write` | Change contact data (not the email, which is the login of the member app) |
 | POST | `/members/{id}/notes` | `members.write` | Add a note to the member |
 | POST | `/members/{id}/contract/cancellation` | `contracts.write` | Regular cancellation at the next possible date |
-| DELETE | `/members/{id}/contract/cancellation` | `contracts.write` | Withdraw a cancellation |
 | POST | `/members/{id}/contract/pause` | `contracts.write` | Pause from/to |
 | POST | `/members/{id}/contract/resume` | `contracts.write` | End a pause |
 

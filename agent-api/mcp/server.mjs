@@ -70,7 +70,6 @@ const TOOLS = [
     required: ['member_id'],
     call: (a) => ['POST', `members/${num(a.member_id)}/contract/cancellation`, null, omit(a, ['member_id'])],
   },
-  { name: 'revoke_cancellation', description: 'Take back a cancellation that has not taken effect yet.', props: { member_id: id, confirm }, required: ['member_id'], call: (a) => ['DELETE', `members/${num(a.member_id)}/contract/cancellation`, null, omit(a, ['member_id'])] },
   {
     name: 'pause_contract',
     description: 'Pause the active membership from start_date to end_date (YYYY-MM-DD), at most 3 months. The preview shows how the contract end moves (contract_end_date). Refused with 409 if a pause is already scheduled or the contract is cancelled.',

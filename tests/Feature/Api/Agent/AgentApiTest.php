@@ -604,21 +604,19 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
-    public function a_cancellation_can_be_revoked(): void
+    public function a_cancellation_cannot_be_revoked_through_the_agent_api(): void
     {
+        // Revoking keeps the member bound and the direct debits running. It is
+        // the declaration of the member and stays with the staff in the portal.
         $expected = $this->membership->fresh()->nextPossibleCancellationDate();
         $this->agent()->postJson($this->url("members/{$this->member->id}/contract/cancellation"), ['confirm' => true, 'expected_effective_date' => $expected])->assertOk();
 
-        $this->agent()->deleteJson($this->url("members/{$this->member->id}/contract/cancellation"))
-            ->assertOk()->assertJsonPath('data.preview', true);
-        $this->assertNotNull($this->membership->fresh()->cancellation_date);
-
         $this->agent()->deleteJson($this->url("members/{$this->member->id}/contract/cancellation"), ['confirm' => true])
-            ->assertOk()->assertJsonPath('data.membership.cancellation.is_cancelled', false);
-        $this->assertNull($this->membership->fresh()->cancellation_date);
+            ->assertStatus(405);
 
-        $this->agent()->deleteJson($this->url("members/{$this->member->id}/contract/cancellation"), ['confirm' => true])
-            ->assertStatus(422);
+        $fresh = $this->membership->fresh();
+        $this->assertSame($expected, substr((string) $fresh->getRawOriginal('cancellation_date'), 0, 10));
+        $this->assertNotNull($fresh->cancellation_received_at);
     }
 
     #[Test]
