@@ -8,11 +8,15 @@ use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Models\AgentApiLog;
 use App\Models\Member;
+use App\Notifications\AgentWriteLimitReachedNotification;
+use App\Notifications\Concerns\NotifiesGymUsers;
 use App\Services\MembershipService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Write side of the Agent API.
@@ -26,6 +30,8 @@ use Illuminate\Support\Facades\DB;
  */
 class AgentWriteController extends AgentController
 {
+    use NotifiesGymUsers;
+
     private const CANCELLATION_REASONS = [
         'move' => 'Umzug',
         'financial' => 'Finanzielle Gründe',
@@ -78,6 +84,10 @@ class AgentWriteController extends AgentController
             return $this->ok(['preview' => true, 'changes' => $changes]);
         }
 
+        if ($limited = $this->throttleWrite($request)) {
+            return $limited;
+        }
+
         DB::transaction(function () use ($member, $changes, $request) {
             $member->update(array_map(static fn (array $change) => $change['to'], $changes));
 
@@ -111,6 +121,10 @@ class AgentWriteController extends AgentController
 
         if (! $this->confirmed($request)) {
             return $this->ok(['preview' => true, 'note' => $line]);
+        }
+
+        if ($limited = $this->throttleWrite($request)) {
+            return $limited;
         }
 
         DB::transaction(function () use ($member, $line, $request) {
@@ -199,6 +213,10 @@ class AgentWriteController extends AgentController
             return $this->fail('effective_date_changed', 'The cancellation date is no longer the one of the preview.', 409, [
                 'cancellation' => $effect,
             ]);
+        }
+
+        if ($limited = $this->throttleWrite($request, contractChange: true)) {
+            return $limited;
         }
 
         DB::transaction(function () use ($membership, $effectiveDate, $reasonText, $membershipService, $request) {
@@ -331,6 +349,10 @@ class AgentWriteController extends AgentController
             }
         }
 
+        if ($limited = $this->throttleWrite($request, contractChange: true)) {
+            return $limited;
+        }
+
         $previousEndDate = $currentEndDate;
 
         try {
@@ -391,6 +413,10 @@ class AgentWriteController extends AgentController
             return $this->ok(['preview' => true, 'resume' => ['membership_id' => $membership->id]]);
         }
 
+        if ($limited = $this->throttleWrite($request)) {
+            return $limited;
+        }
+
         $previousPause = [
             $this->dateString($membership->getRawOriginal('pause_start_date')),
             $this->dateString($membership->getRawOriginal('pause_end_date')),
@@ -420,6 +446,59 @@ class AgentWriteController extends AgentController
     private function confirmed(Request $request): bool
     {
         return $request->isJson() && $request->json('confirm') === true;
+    }
+
+    /**
+     * Counts an executed write against the limits of the client and refuses
+     * it with 429 once a limit is reached, so an agent in a loop cannot
+     * cancel or pause a whole gym. Previews are not counted. The staff of the
+     * gym is notified once per limit window.
+     */
+    private function throttleWrite(Request $request, bool $contractChange = false): ?JsonResponse
+    {
+        $client = $this->client($request);
+
+        $limits = [[
+            'name' => 'per_minute',
+            'key' => 'agent-writes:'.$client->id,
+            'max' => (int) config('gymportal.agent.writes_per_minute'),
+            'decay' => 60,
+            'code' => 'write_limit_reached',
+        ]];
+
+        if ($contractChange) {
+            $limits[] = [
+                'name' => 'contract_changes_per_day',
+                'key' => 'agent-contract-changes:'.$client->id.':'.today()->toDateString(),
+                'max' => (int) config('gymportal.agent.contract_changes_per_day'),
+                'decay' => 86400,
+                'code' => 'daily_contract_limit_reached',
+            ];
+        }
+
+        foreach ($limits as $limit) {
+            if (RateLimiter::tooManyAttempts($limit['key'], $limit['max'])) {
+                if (Cache::add($limit['key'].':notified', true, $limit['decay'])) {
+                    $this->notifyGymUsers(
+                        $this->gym($request),
+                        new AgentWriteLimitReachedNotification($this->gym($request), $client, $limit['name'], $limit['max']),
+                        ['gym_api_client_id' => $client->id, 'limit' => $limit['name']],
+                    );
+                }
+
+                return $this->fail($limit['code'], 'This token reached its write limit; nothing was changed.', 429, [
+                    'limit' => $limit['name'],
+                    'max' => $limit['max'],
+                    'retry_after' => RateLimiter::availableIn($limit['key']),
+                ]);
+            }
+        }
+
+        foreach ($limits as $limit) {
+            RateLimiter::hit($limit['key'], $limit['decay']);
+        }
+
+        return null;
     }
 
     /**

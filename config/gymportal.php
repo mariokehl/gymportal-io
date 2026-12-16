@@ -30,6 +30,12 @@ return [
         // Longest pause an agent may set, in months. Longer ones go through the portal.
         'pause_max_months' => (int) env('AGENT_API_PAUSE_MAX_MONTHS', 3),
 
+        // Executed writes per client and minute, and contract changes
+        // (cancellations and pauses) per client and day. Hitting a limit
+        // answers 429 and notifies the staff of the gym once per window.
+        'writes_per_minute' => (int) env('AGENT_API_WRITES_PER_MINUTE', 30),
+        'contract_changes_per_day' => (int) env('AGENT_API_CONTRACT_CHANGES_PER_DAY', 10),
+
         // Days the audit log (agent_api_logs) is kept before model:prune deletes it.
         'log_retention_days' => (int) env('AGENT_API_LOG_RETENTION_DAYS', 180),
     ],

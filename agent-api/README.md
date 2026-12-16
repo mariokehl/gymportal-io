@@ -42,6 +42,12 @@ response. For an executed write, `changed_data` is set and `changes` holds the o
 new value; for reads both stay empty. The line of an executed write is stored in the same
 transaction as the change: if it cannot be stored, the change is rolled back, and a failure
 after the commit (a listener, a mail) only changes the status of that line.
+Executed writes are limited per token: `AGENT_API_WRITES_PER_MINUTE` (default 30) and
+`AGENT_API_CONTRACT_CHANGES_PER_DAY` for cancellations and pauses (default 10). Beyond that a
+write answers 429 (`write_limit_reached`, `daily_contract_limit_reached`, with `retry_after`)
+and the staff of the gym gets one notification in the portal per limit window. Previews and
+reads are not counted.
+
 For a note only the appended line is kept, never the earlier notes. Lines are deleted after
 `AGENT_API_LOG_RETENTION_DAYS` days (default 180, daily `model:prune`), and the values in
 `changes` are removed when the member is deleted.

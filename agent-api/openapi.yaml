@@ -5,7 +5,11 @@ info:
   description: >
     Interface for AI agents and automations of one gym. The gym comes from the
     token, every area has its own read and write ability. Write calls without
-    "confirm": true only return a preview and change nothing.
+    "confirm": true only return a preview and change nothing. Executed writes
+    are limited per token (AGENT_API_WRITES_PER_MINUTE, default 30, and
+    AGENT_API_CONTRACT_CHANGES_PER_DAY for cancellations and pauses, default
+    10); beyond that a write answers 429 write_limit_reached or
+    daily_contract_limit_reached with retry_after, and the gym staff is notified.
 servers:
   - url: /api/v1/agent
 security:

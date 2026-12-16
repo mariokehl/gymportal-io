@@ -17,10 +17,13 @@ use App\Models\MembershipPlan;
 use App\Models\MembershipPlanDiscountPhase;
 use App\Models\PaymentMethod;
 use App\Models\ScannerAccessLog;
+use App\Models\User;
+use App\Notifications\AgentWriteLimitReachedNotification;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Test;
@@ -943,6 +946,55 @@ class AgentApiTest extends TestCase
         $line = AgentApiLog::where('changed_data', true)->sole();
         $this->assertNull($line->changes);
         $this->assertSame($this->member->id, $line->member_id);
+    }
+
+    #[Test]
+    public function a_runaway_agent_hits_the_write_limit_and_the_gym_is_told_once(): void
+    {
+        Notification::fake();
+        config(['gymportal.agent.writes_per_minute' => 2]);
+        $staff = User::factory()->create(['current_gym_id' => $this->gym->id]);
+        $url = $this->url("members/{$this->member->id}");
+
+        $this->agent()->patchJson($url, ['city' => 'Potsdam', 'confirm' => true])->assertOk();
+        $this->agent()->patchJson($url, ['city' => 'Teltow', 'confirm' => true])->assertOk();
+
+        $this->agent()->patchJson($url, ['city' => 'Mahlow', 'confirm' => true])
+            ->assertStatus(429)
+            ->assertJsonPath('error.code', 'write_limit_reached')
+            ->assertJsonPath('error.max', 2);
+        $this->agent()->postJson($this->url("members/{$this->member->id}/notes"), ['text' => 'x', 'confirm' => true])->assertStatus(429);
+
+        $this->assertSame('Teltow', $this->member->fresh()->city);
+        Notification::assertSentToTimes($staff, AgentWriteLimitReachedNotification::class, 1);
+
+        // Previews and reads keep working.
+        $this->agent()->patchJson($url, ['city' => 'Mahlow'])->assertOk()->assertJsonPath('data.preview', true);
+        $this->agent()->getJson($url)->assertOk();
+    }
+
+    #[Test]
+    public function contract_changes_are_capped_per_day(): void
+    {
+        Notification::fake();
+        config(['gymportal.agent.contract_changes_per_day' => 1]);
+        $expected = $this->membership->fresh()->nextPossibleCancellationDate();
+        $this->agent()->postJson($this->url("members/{$this->member->id}/contract/cancellation"), ['confirm' => true, 'expected_effective_date' => $expected])->assertOk();
+
+        $other = Member::factory()->create(['gym_id' => $this->gym->id, 'status' => 'active']);
+        $contract = Membership::factory()->create(['member_id' => $other->id, 'membership_plan_id' => $this->plan->id, 'status' => 'active']);
+
+        $this->agent()->postJson($this->url("members/{$other->id}/contract/pause"), [
+            'start_date' => today()->toDateString(),
+            'end_date' => today()->addWeeks(2)->toDateString(),
+            'confirm' => true,
+        ])->assertStatus(429)->assertJsonPath('error.code', 'daily_contract_limit_reached');
+
+        $this->assertSame('active', $contract->fresh()->status);
+        $this->assertNull($contract->fresh()->pause_start_date);
+
+        // Contact data is not a contract change.
+        $this->agent()->patchJson($this->url("members/{$other->id}"), ['city' => 'Potsdam', 'confirm' => true])->assertOk();
     }
 
     #[Test]
