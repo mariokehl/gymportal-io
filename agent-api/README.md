@@ -39,7 +39,9 @@ that the portal and the member app use.
 On top of that there is an audit log: every request is written to `agent_api_logs` (who,
 what, which member, status code, whether data was changed), without the content of the
 response. For an executed write, `changed_data` is set and `changes` holds the old and the
-new value; for reads both stay empty.
+new value; for reads both stay empty. The line of an executed write is stored in the same
+transaction as the change: if it cannot be stored, the change is rolled back, and a failure
+after the commit (a listener, a mail) only changes the status of that line.
 
 ## Endpoints
 

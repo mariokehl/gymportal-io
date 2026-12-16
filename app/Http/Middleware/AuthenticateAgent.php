@@ -104,21 +104,21 @@ class AuthenticateAgent
     private function log(Request $request, GymApiClient $client, Response $response): void
     {
         try {
-            AgentApiLog::create([
-                'gym_id' => $client->gym_id,
-                'gym_api_client_id' => $client->id,
-                'method' => $request->method(),
-                'path' => substr($request->path(), 0, 255),
-                'ability' => $request->attributes->get('agent_ability'),
-                'member_id' => $request->attributes->get('agent_member_id'),
-                'status' => $response->getStatusCode(),
-                'changed_data' => (bool) $request->attributes->get('agent_changed_data', false),
-                'summary' => $request->attributes->get('agent_summary'),
-                'changes' => $request->attributes->get('agent_changes'),
-                'ip' => $request->ip(),
-            ]);
+            // An executed write stored its line inside its own transaction
+            // (AgentWriteController::recordWrite); only the final status is
+            // added here, e.g. a 500 from a listener after the commit.
+            $writeLogId = $request->attributes->get('agent_log_id');
+
+            if ($writeLogId !== null) {
+                AgentApiLog::whereKey($writeLogId)->update(['status' => $response->getStatusCode()]);
+
+                return;
+            }
+
+            AgentApiLog::record($request, $client, $response->getStatusCode());
         } catch (\Throwable $e) {
-            // The audit trail must never take a request down with it.
+            // Reads and previews change nothing, so their line must never take
+            // a request down with it. Writes fail closed in recordWrite().
             Log::error('Agent API audit log failed', ['error' => $e->getMessage()]);
         }
     }

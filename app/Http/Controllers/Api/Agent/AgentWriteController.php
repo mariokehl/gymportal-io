@@ -6,6 +6,7 @@ use App\Events\ContractCancelled;
 use App\Exceptions\MembershipNotPausableException;
 use App\Mail\CancellationConfirmationMail;
 use App\Mail\Dispatching\MemberMailDispatcher;
+use App\Models\AgentApiLog;
 use App\Models\Member;
 use App\Services\MembershipService;
 use Carbon\Carbon;
@@ -77,9 +78,11 @@ class AgentWriteController extends AgentController
             return $this->ok(['preview' => true, 'changes' => $changes]);
         }
 
-        $member->update(array_map(static fn (array $change) => $change['to'], $changes));
+        DB::transaction(function () use ($member, $changes, $request) {
+            $member->update(array_map(static fn (array $change) => $change['to'], $changes));
 
-        $this->markChanged($request, 'member updated: '.implode(', ', array_keys($changes)), $changes);
+            $this->recordWrite($request, 'member updated: '.implode(', ', array_keys($changes)), $changes);
+        });
 
         return $this->ok([
             'preview' => false,
@@ -110,10 +113,12 @@ class AgentWriteController extends AgentController
             return $this->ok(['preview' => true, 'note' => $line]);
         }
 
-        $previous = $member->notes;
-        $member->update(['notes' => ($previous ? $previous."\n" : '').$line]);
+        DB::transaction(function () use ($member, $line, $request) {
+            $previous = $member->notes;
+            $member->update(['notes' => ($previous ? $previous."\n" : '').$line]);
 
-        $this->markChanged($request, 'note added to member', ['notes' => ['from' => $previous, 'to' => $member->notes]]);
+            $this->recordWrite($request, 'note added to member', ['notes' => ['from' => $previous, 'to' => $member->notes]]);
+        });
 
         return $this->ok(['preview' => false, 'note' => $line]);
     }
@@ -205,6 +210,10 @@ class AgentWriteController extends AgentController
             ]);
 
             $membershipService->cancelBookedAddons($membership, Carbon::parse($effectiveDate));
+
+            $this->recordWrite($request, 'membership '.$membership->id.' cancelled to '.$effectiveDate, [
+                'cancellation_date' => ['from' => null, 'to' => $effectiveDate],
+            ]);
         });
 
         $membership = $membership->fresh();
@@ -218,10 +227,6 @@ class AgentWriteController extends AgentController
         }
 
         ContractCancelled::dispatch($member, $membership, $member->gym);
-
-        $this->markChanged($request, 'membership '.$membership->id.' cancelled to '.$effectiveDate, [
-            'cancellation_date' => ['from' => null, 'to' => $effectiveDate],
-        ]);
 
         return $this->ok([
             'preview' => false,
@@ -327,22 +332,26 @@ class AgentWriteController extends AgentController
         $previousEndDate = $currentEndDate;
 
         try {
-            $membership = $membershipService->pause(
-                $membership,
-                $start,
-                $end,
-                ($validated['reason'] ?? 'Pause').' (Agent-API: '.$this->client($request)->name.')',
-            );
+            $membership = DB::transaction(function () use ($membership, $membershipService, $start, $end, $validated, $effect, $previousEndDate, $request) {
+                $membership = $membershipService->pause(
+                    $membership,
+                    $start,
+                    $end,
+                    ($validated['reason'] ?? 'Pause').' (Agent-API: '.$this->client($request)->name.')',
+                );
+
+                $this->recordWrite($request, 'membership '.$membership->id.' paused '.$effect['start_date'].' to '.$effect['end_date'], [
+                    'pause' => ['from' => null, 'to' => [$effect['start_date'], $effect['end_date']]],
+                    'end_date' => ['from' => $previousEndDate, 'to' => $this->dateString($membership->getRawOriginal('end_date'))],
+                ]);
+
+                return $membership;
+            });
         } catch (MembershipNotPausableException $e) {
             // A concurrent request paused it first; the service checked again
             // on the locked row.
             return $this->fail('not_pausable', $e->getMessage(), 409);
         }
-
-        $this->markChanged($request, 'membership '.$membership->id.' paused '.$effect['start_date'].' to '.$effect['end_date'], [
-            'pause' => ['from' => null, 'to' => [$effect['start_date'], $effect['end_date']]],
-            'end_date' => ['from' => $previousEndDate, 'to' => $this->dateString($membership->getRawOriginal('end_date'))],
-        ]);
 
         return $this->ok([
             'preview' => false,
@@ -385,11 +394,15 @@ class AgentWriteController extends AgentController
             $this->dateString($membership->getRawOriginal('pause_end_date')),
         ];
 
-        $membership = $membershipService->resume($membership);
+        $membership = DB::transaction(function () use ($membership, $membershipService, $previousPause, $request) {
+            $membership = $membershipService->resume($membership);
 
-        $this->markChanged($request, 'membership '.$membership->id.' resumed', [
-            'pause' => ['from' => $previousPause, 'to' => null],
-        ]);
+            $this->recordWrite($request, 'membership '.$membership->id.' resumed', [
+                'pause' => ['from' => $previousPause, 'to' => null],
+            ]);
+
+            return $membership;
+        });
 
         return $this->ok([
             'preview' => false,
@@ -407,10 +420,17 @@ class AgentWriteController extends AgentController
         return $request->isJson() && $request->json('confirm') === true;
     }
 
-    private function markChanged(Request $request, string $summary, ?array $changes = null): void
+    /**
+     * Stores the audit line of an executed write. Called inside the
+     * transaction of the write, so a write without its line is rolled back
+     * (fail closed) and a line is never missing for a stored change, even if
+     * something after the commit fails. The middleware only adds the final
+     * status.
+     */
+    private function recordWrite(Request $request, string $summary, ?array $changes = null): void
     {
-        $request->attributes->set('agent_changed_data', true);
-        $request->attributes->set('agent_changes', $changes);
-        $request->attributes->set('agent_summary', substr($summary, 0, 255));
+        $line = AgentApiLog::record($request, $this->client($request), 200, true, $summary, $changes);
+
+        $request->attributes->set('agent_log_id', $line->id);
     }
 }

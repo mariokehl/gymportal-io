@@ -864,6 +864,45 @@ class AgentApiTest extends TestCase
     }
 
     #[Test]
+    public function a_write_is_not_stored_without_its_audit_line(): void
+    {
+        AgentApiLog::creating(function (AgentApiLog $line) {
+            if ($line->changed_data) {
+                throw new \RuntimeException('audit store unavailable');
+            }
+        });
+
+        $this->agent()->patchJson($this->url("members/{$this->member->id}"), ['city' => 'Potsdam', 'confirm' => true])
+            ->assertStatus(500);
+
+        $this->assertNotSame('Potsdam', $this->member->fresh()->city);
+    }
+
+    #[Test]
+    public function an_executed_write_stays_logged_when_something_fails_after_the_commit(): void
+    {
+        // A listener of ContractCancelled fails after the cancellation is committed.
+        $events = Event::getFacadeRoot()->dispatcher;
+        $events->listen(ContractCancelled::class, fn () => throw new \RuntimeException('listener failed'));
+        Event::swap($events);
+        $expected = $this->membership->fresh()->nextPossibleCancellationDate();
+
+        $this->agent()->postJson($this->url("members/{$this->member->id}/contract/cancellation"), [
+            'confirm' => true,
+            'expected_effective_date' => $expected,
+            'send_confirmation' => true,
+        ])->assertStatus(500);
+
+        $this->assertNotNull($this->membership->fresh()->cancellation_date);
+
+        $line = AgentApiLog::orderByDesc('id')->first();
+        $this->assertTrue($line->changed_data);
+        $this->assertSame(500, $line->status);
+        $this->assertSame(['cancellation_date' => ['from' => null, 'to' => $expected]], $line->changes);
+        $this->assertSame(1, AgentApiLog::count());
+    }
+
+    #[Test]
     public function the_artisan_command_issues_a_working_token(): void
     {
         $this->artisan('agent:token', [
