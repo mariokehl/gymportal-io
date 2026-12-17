@@ -10,18 +10,21 @@ use Illuminate\Http\JsonResponse;
 class MemberQuickSearchController extends Controller
 {
     /**
-     * Global member search in the sidebar. Without a query it resolves the
-     * recently viewed members whose IDs the browser keeps locally.
+     * Global member search in the sidebar, covering every gym the user can
+     * switch into. Without a query it resolves the recently viewed members of
+     * the current gym whose IDs the browser keeps locally.
      */
     public function __invoke(MemberQuickSearchRequest $request, MemberQuickSearchService $service): JsonResponse
     {
-        $gymId = $request->user()->current_gym_id;
+        $user = $request->user();
         $query = (string) $request->validated('q', '');
 
-        $members = trim($query) !== ''
-            ? $service->search($gymId, $query)
-            : $service->findByIds($gymId, $request->validated('ids', []));
+        if (trim($query) !== '') {
+            return response()->json($service->searchForUser($user, $query));
+        }
 
-        return response()->json(['members' => $members]);
+        return response()->json([
+            'members' => $service->findByIds($user->current_gym_id, $request->validated('ids') ?? []),
+        ]);
     }
 }
