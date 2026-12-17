@@ -18,7 +18,8 @@ const id = { type: 'integer', description: 'Member id (from find_member or list_
 
 const TOOLS = [
   { name: 'health', description: 'Which gym this token belongs to, what it may do, and until when the gym has access (trial or subscription).', props: {}, call: () => ['GET', 'health'] },
-  { name: 'list_plans', description: 'Active membership plans with price, commitment and notice period.', props: {}, call: () => ['GET', 'plans'] },
+  { name: 'list_plans', description: 'Active membership plans with price, commitment, notice period, promotional phases for the first months and the add-ons a member can or must take.', props: {}, call: () => ['GET', 'plans'] },
+  { name: 'get_settings', description: 'Payment methods the gym accepts and the links to its legal texts (terms, cancellation policy, privacy policy). No credentials, no member data.', props: {}, call: () => ['GET', 'settings'] },
   {
     name: 'find_member',
     description: 'Exact lookup of one member by email, member number or phone. Returns match = unique | none | ambiguous. Never guess on ambiguous.',

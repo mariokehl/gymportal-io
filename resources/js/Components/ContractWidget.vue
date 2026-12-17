@@ -1,7 +1,7 @@
 <!-- ContractWidget.vue -->
 <template>
     <div class="contract-widget space-y-8">
-        <!-- Header mit Gym-Info -->
+        <!-- Header with gym info -->
         <div class="bg-surface shadow-sm rounded-lg p-6">
             <div class="flex items-center justify-between">
                 <div>
@@ -32,7 +32,7 @@
             </div>
 
             <form @submit.prevent="saveWidgetConfig" class="space-y-6">
-                <!-- Widget aktivieren/deaktivieren -->
+                <!-- Enable/disable widget -->
                 <div class="flex items-center justify-between p-4 bg-surface-muted rounded-lg">
                     <div>
                         <h4 class="text-sm font-medium text-ink">Widget aktivieren</h4>
@@ -44,7 +44,7 @@
                     </div>
                 </div>
 
-                <!-- Farben -->
+                <!-- Colors -->
                 <div>
                     <h4 class="text-lg font-semibold text-ink mb-4 flex items-center">
                         <component :is="Palette" class="w-5 h-5 mr-2" />
@@ -86,7 +86,7 @@
                     </div>
                 </div>
 
-                <!-- Texte -->
+                <!-- Texts -->
                 <div>
                     <h4 class="text-lg font-semibold text-ink mb-4 flex items-center">
                         <component :is="Type" class="w-5 h-5 mr-2" />
@@ -114,7 +114,7 @@
                     </div>
                 </div>
 
-                <!-- Vertragsauswahl -->
+                <!-- Plan selection -->
                 <div>
                     <h4 class="text-lg font-semibold text-ink mb-4 flex items-center">
                         <component :is="ListOrdered" class="w-5 h-5 mr-2" />
@@ -125,7 +125,7 @@
                     </p>
 
                     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        <!-- Verfügbare Verträge -->
+                        <!-- Available plans -->
                         <div>
                             <h5 class="text-sm font-medium text-ink-secondary mb-3">Verfügbare Verträge</h5>
                             <div class="bg-surface-muted rounded-lg p-4 min-h-[200px]">
@@ -181,7 +181,7 @@
                             </div>
                         </div>
 
-                        <!-- Ausgewählte Verträge -->
+                        <!-- Selected plans -->
                         <div>
                             <div class="flex items-center justify-between mb-3">
                                 <h5 class="text-sm font-medium text-ink-secondary">
@@ -236,7 +236,7 @@
                                     </template>
                                 </draggable>
 
-                                <!-- Hinweis -->
+                                <!-- Hint -->
                                 <div v-if="selectedContracts.length === 3"
                                     class="mt-3 p-2 bg-brand-soft rounded text-xs text-brand-ink-strong">
                                     <component :is="Info" class="w-3 h-3 inline mr-1" />
@@ -246,7 +246,7 @@
                         </div>
                     </div>
 
-                    <!-- Zusätzliche Optionen -->
+                    <!-- Additional options -->
                     <div class="mt-4 p-3 bg-surface-muted rounded-lg">
                         <label class="flex items-center justify-between cursor-pointer">
                             <div>
@@ -260,7 +260,7 @@
                     </div>
                 </div>
 
-                <!-- Funktionen -->
+                <!-- Features -->
                 <div>
                     <h4 class="text-lg font-semibold text-ink mb-4 flex items-center">
                         <component :is="ToggleLeft" class="w-5 h-5 mr-2" />
@@ -316,7 +316,7 @@
                     </div>
                 </div>
 
-                <!-- Erlaubte Domains -->
+                <!-- Allowed domains -->
                 <div>
                     <h4 class="text-lg font-semibold text-ink mb-4 flex items-center">
                         <component :is="ShieldCheck" class="w-5 h-5 mr-2" />
@@ -492,26 +492,23 @@
 
             <!-- API Integration -->
             <div v-if="activeMethod === 'api'" class="space-y-4">
-                <div class="bg-surface-muted border border-line rounded-md p-3 shadow-sm">
-                    <div class="flex items-center">
-                        <svg class="h-4 w-4 text-ink-muted mr-2" fill="currentColor" viewBox="0 0 20 20">
-                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"></path>
-                        </svg>
-                        <span class="text-sm text-ink-secondary">
-                            Feature noch nicht implementiert - wird in Kürze verfügbar sein
-                        </span>
-                    </div>
-                </div>
-
                 <div class="bg-orange-50 border border-orange-200 rounded-lg p-4">
                     <h4 class="font-medium text-orange-900 mb-2">REST API</h4>
-                    <p class="text-orange-800 text-sm">Headless Ansatz für maximale Flexibilität - bauen Sie Ihre eigene UI.</p>
+                    <p class="text-orange-800 text-sm">
+                        Headless-Ansatz für maximale Flexibilität: Sie bauen Ihre eigene Oberfläche und rufen die API von Ihrem Server aus auf.
+                        Lesende Endpunkte funktionieren mit dem Public oder dem Private Key, Vertragsabschlüsse nur mit dem Private Key.
+                    </p>
+                </div>
+
+                <div v-if="missingLegalDocuments.length" class="bg-warning-subtle border border-warning-line rounded-lg p-4 text-sm text-warning-strong">
+                    Hinterlegen Sie AGB, Widerrufsbelehrung und Datenschutzerklärung unter Einstellungen → Rechtliche Dokumente.
+                    Es fehlen: {{ missingLegalDocuments.join(', ') }}. Ohne diese Texte kann der Vertragsabschluss nicht vollständig protokolliert werden.
                 </div>
 
                 <div class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium text-ink-secondary mb-2">
-                            API-Endpunkte:
+                            Endpunkte:
                         </label>
                         <div class="relative">
                             <pre class="bg-inverse text-gray-100 p-4 rounded-lg overflow-x-auto text-sm">{{ apiEndpoints }}</pre>
@@ -525,16 +522,22 @@
 
                     <div>
                         <label class="block text-sm font-medium text-ink-secondary mb-2">
-                            JavaScript SDK:
+                            Beispiel: Vertrag abschließen
                         </label>
                         <div class="relative">
-                            <pre class="bg-inverse text-gray-100 p-4 rounded-lg overflow-x-auto text-sm">{{ sdkCode }}</pre>
-                            <button @click="copyToClipboard(sdkCode)"
+                            <pre class="bg-inverse text-gray-100 p-4 rounded-lg overflow-x-auto text-sm">{{ contractExample }}</pre>
+                            <button @click="copyToClipboard(contractExample)"
                                     aria-label="Code kopieren"
                                     class="absolute top-2 right-2 bg-gray-700 hover:bg-gray-600 text-white p-2 rounded text-xs">
                                 <component :is="Copy" class="w-4 h-4" />
                             </button>
                         </div>
+                        <ul class="mt-2 text-xs text-ink-muted list-disc pl-5 space-y-1">
+                            <li>Zeigen Sie Ihren Kunden AGB, Widerrufsbelehrung und Datenschutzerklärung an und senden Sie die Version aus <code>/legal-documents</code> mit. Bei einer veralteten Version wird der Abschluss abgelehnt.</li>
+                            <li>Jeder Abschluss wird mit Zeitpunkt, Version der Rechtstexte und Ihrer Bestätigung protokolliert.</li>
+                            <li>Der <code>Idempotency-Key</code> verhindert doppelte Verträge, wenn eine Anfrage wiederholt wird.</li>
+                            <li>Verwenden Sie den Private Key nie im Browser. Anfragen mit dem Private Key und einem Origin-Header werden abgelehnt.</li>
+                        </ul>
                     </div>
                 </div>
             </div>
@@ -583,18 +586,36 @@
                         Private Key (für Server-Integration):
                     </label>
                     <div class="flex items-center space-x-2">
-                        <input id="contract-widget-private-key-f-r-server-integration" :value="showPrivateKey ? apiKeys.private : '••••••••••••••••••••••••••••••••'"
+                        <input id="contract-widget-private-key-f-r-server-integration"
+                            :value="apiKeys.hasSecretKey ? 'sk_live_••••••••••••••••' + apiKeys.secretKeyLast4 : 'Noch kein Private Key erzeugt'"
                             type="text" readonly
                             class="field flex-1 p-2 bg-surface-muted font-mono">
-                        <button @click="togglePrivateKey" :aria-label="showPrivateKey ? 'Privaten Schlüssel verbergen' : 'Privaten Schlüssel anzeigen'"
-                                :disabled="!apiKeys.private"
-                                class="bg-gray-600 hover:bg-gray-700 disabled:opacity-50 text-white p-2 rounded">
-                            <component :is="showPrivateKey ? EyeOff : Eye" class="w-4 h-4" />
+                        <button @click="regenerateSecretKey"
+                                :disabled="apiKeys.secretLoading"
+                                class="flex items-center text-sm bg-gray-600 hover:bg-gray-700 disabled:opacity-50 text-white py-2 px-3 rounded whitespace-nowrap">
+                            <component :is="RefreshCw" class="w-4 h-4 mr-1" />
+                            {{ apiKeys.hasSecretKey ? 'Erneuern' : 'Erzeugen' }}
                         </button>
-                        <button @click="copyToClipboard(apiKeys.private)" aria-label="Privaten Schlüssel kopieren"
-                                :disabled="!apiKeys.private"
-                                class="bg-gray-600 hover:bg-gray-700 disabled:opacity-50 text-white p-2 rounded">
-                            <component :is="Copy" class="w-4 h-4" />
+                    </div>
+                    <p class="mt-1 text-xs text-ink-muted">
+                        <template v-if="apiKeys.secretKeyGeneratedAt">Erzeugt am {{ formatDateTime(apiKeys.secretKeyGeneratedAt) }}. </template>
+                        Aus Sicherheitsgründen wird der Private Key nur einmal direkt nach dem Erzeugen angezeigt.
+                    </p>
+
+                    <div v-if="newSecretKey" class="mt-3 bg-warning-subtle border border-warning-line rounded-lg p-4">
+                        <p class="text-sm font-medium text-warning-strong mb-2">
+                            Kopieren Sie Ihren neuen Private Key jetzt. Er wird nicht erneut angezeigt.
+                        </p>
+                        <div class="flex items-center space-x-2">
+                            <input :value="newSecretKey" type="text" readonly aria-label="Neuer Private Key"
+                                class="field flex-1 p-2 bg-surface font-mono">
+                            <button @click="copyToClipboard(newSecretKey)" aria-label="Privaten Schlüssel kopieren"
+                                    class="bg-gray-600 hover:bg-gray-700 text-white p-2 rounded">
+                                <component :is="Copy" class="w-4 h-4" />
+                            </button>
+                        </div>
+                        <button @click="newSecretKey = ''" class="mt-2 text-sm text-warning-strong underline">
+                            Ich habe den Schlüssel gespeichert
                         </button>
                     </div>
                 </div>
@@ -604,7 +625,7 @@
                             :disabled="apiKeys.loading"
                             class="flex items-center text-sm bg-danger-solid hover:bg-danger-solid-strong text-white disabled:opacity-50 transition-colors py-2 px-4 rounded-md">
                         <component :is="RefreshCw" class="w-4 h-4 mr-1" />
-                        API-Schlüssel regenerieren
+                        Public Key regenerieren
                     </button>
                 </div>
             </div>
@@ -615,8 +636,8 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import {
-    Code, Globe, Layers, Settings, Copy, Eye,
-    EyeOff, Palette, ToggleLeft, Save, Key,
+    Code, Globe, Layers, Settings, Copy,
+    Palette, ToggleLeft, Save, Key,
     ToyBrick, RefreshCw, Type, ExternalLink,
     ListOrdered, Package, MousePointerClick,
     GripVertical, X, Info, ShieldCheck
@@ -633,7 +654,8 @@ const { success, error: toastError } = useToast()
 
 // Reactive data
 const activeMethod = ref('script')
-const showPrivateKey = ref(false)
+const newSecretKey = ref('')
+const legalUrls = ref(null)
 const isSaving = ref(false)
 const availableContracts = ref([])
 const selectedContracts = ref([])
@@ -707,10 +729,32 @@ const minAge = computed({
 
 const apiKeys = ref({
     public: '',
-    private: '',
+    hasSecretKey: false,
+    secretKeyLast4: '',
+    secretKeyGeneratedAt: null,
     loading: false,
+    secretLoading: false,
     error: null
 })
+
+// Legal texts that are logged with every online contract
+const CONSENT_DOCUMENT_LABELS = {
+    terms_and_conditions: 'AGB',
+    cancellation_policy: 'Widerrufsbelehrung',
+    privacy_policy: 'Datenschutzerklärung'
+}
+
+const missingLegalDocuments = computed(() => {
+    if (legalUrls.value === null) {
+        return []
+    }
+    const stored = legalUrls.value.map(url => url.type)
+    return Object.entries(CONSENT_DOCUMENT_LABELS)
+        .filter(([type]) => !stored.includes(type))
+        .map(([, label]) => label)
+})
+
+const formatDateTime = (value) => new Date(value).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 
 const integrationMethods = [
     { key: 'script', label: 'Script', icon: Code },
@@ -756,52 +800,51 @@ const webComponentCode = computed(() => `<!-- Fitness Widget Web Component -->
   height="800">
 </gymportal-widget>`)
 
-const apiEndpoints = computed(() => `// Fitness Widget API Endpoints
-GET /api/v1/studios/${props.currentGym?.id || 'studio-123'}/packages
-Authorization: Bearer ${apiKeys.value.private}
+const apiBase = `${window.location.origin}/api/v1/signup`
 
-GET /api/v1/studios/${props.currentGym?.id || 'studio-123'}/config
-Authorization: Bearer ${apiKeys.value.public}
+const apiEndpoints = computed(() => `# Lesen (Public oder Private Key)
+curl ${apiBase}/plans \\
+  -H "Authorization: Bearer <PRIVATE_KEY>"
 
-POST /api/v1/memberships
-Authorization: Bearer ${apiKeys.value.private}
-Content-Type: application/json
+curl ${apiBase}/payment-methods \\
+  -H "Authorization: Bearer <PRIVATE_KEY>"
 
-{
-  "studioId": "${props.currentGym?.id || 'studio-123'}",
-  "packageId": "premium",
-  "customerData": {
-    "firstName": "Max",
-    "lastName": "Mustermann",
-    "email": "max@example.com"
-  }
-}`)
+curl ${apiBase}/legal-documents \\
+  -H "Authorization: Bearer <PRIVATE_KEY>"
 
-const sdkCode = computed(() => `<!-- Fitness SDK Integration -->
-<script src="https://cdn.fitnessstudio.com/fitness-sdk.js"><` + `/script>
-<script>
-const fitness = new FitnessSDK('${apiKeys.value.public}', '${props.currentGym?.id || 'studio-123'}');
+# Alternativ mit dem Public Key:
+#   -H "X-API-Key: ${apiKeys.value.public}" -H "X-Studio-ID: ${props.currentGym?.id}"
 
-// Packages laden
-async function loadPackages() {
-  const packages = await fitness.getPackages();
+# Schreiben (nur Private Key)
+POST ${apiBase}/contracts`)
 
-  packages.forEach(pkg => {
-    const div = document.createElement('div');
-    div.innerHTML = \`
-      <h3>\${pkg.name}</h3>
-      <p>€\${pkg.price}/Monat</p>
-      <button onclick="selectPackage('\${pkg.id}')">Auswählen</button>
-    \`;
-    document.getElementById('packages').appendChild(div);
-  });
-}
-
-// Mitgliedschaft erstellen
-async function createMembership(membershipData) {
-  return await fitness.createMembership(membershipData);
-}
-<` + `/script>`)
+const contractExample = computed(() => `curl -X POST ${apiBase}/contracts \\
+  -H "Authorization: Bearer <PRIVATE_KEY>" \\
+  -H "Idempotency-Key: 6f1c2a7e-order-4711" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "plan_id": 12,
+    "selected_addons": [3],
+    "first_name": "Max",
+    "last_name": "Mustermann",
+    "email": "max@example.com",
+    "phone": "+49 151 1234567",
+    "birth_date": "1990-05-17",
+    "address": "Musterstraße 1",
+    "postal_code": "12345",
+    "city": "Musterstadt",
+    "payment_method": "sepa_direct_debit",
+    "iban": "DE89370400440532013000",
+    "account_holder": "Max Mustermann",
+    "sepa_mandate_acknowledged": true,
+    "legal_consents": {
+      "terms_and_conditions": { "accepted": true, "version": "2026-01" },
+      "cancellation_policy": { "acknowledged": true, "version": "2026-01" },
+      "privacy_policy": { "acknowledged": true, "version": "2026-01" }
+    },
+    "customer_ip": "203.0.113.7",
+    "customer_user_agent": "Mozilla/5.0 …"
+  }'`)
 
 // Methods
 const isContractSelected = (contractId) => {
@@ -844,7 +887,7 @@ const loadAvailableContracts = async () => {
         const response = await axios.get(route('admin.widget.contracts'))
         availableContracts.value = response.data.contracts
 
-        // Nach dem Laden der verfügbaren Verträge, lade die bereits ausgewählten
+        // After loading the available plans, load the already selected ones
         loadSelectedContracts()
     } catch (error) {
         console.error('Fehler beim Laden der Verträge:', error)
@@ -855,23 +898,23 @@ const loadAvailableContracts = async () => {
 }
 
 const loadSelectedContracts = () => {
-    // Prüfe ob es bereits gespeicherte Vertragsauswahlen gibt
+    // Check whether a plan selection has already been saved
     if (props.currentGym?.widget_settings?.contracts?.selected_ids &&
         Array.isArray(props.currentGym.widget_settings.contracts.selected_ids) &&
         props.currentGym.widget_settings.contracts.selected_ids.length > 0) {
 
         const savedIds = props.currentGym.widget_settings.contracts.selected_ids
 
-        // Filtere die verfügbaren Verträge nach den gespeicherten IDs
+        // Filter the available plans by the saved IDs
         const contractsToSelect = availableContracts.value
             .filter(contract => savedIds.includes(contract.id))
 
-        // Sortiere sie in der gespeicherten Reihenfolge
+        // Sort them in the saved order
         selectedContracts.value = contractsToSelect.sort((a, b) => {
             return savedIds.indexOf(a.id) - savedIds.indexOf(b.id)
         })
 
-        // Setze auch die auto_sort Option
+        // Also apply the auto_sort option
         if (props.currentGym.widget_settings.contracts.auto_sort !== undefined) {
             settings.value.contracts.auto_sort = props.currentGym.widget_settings.contracts.auto_sort
         }
@@ -935,16 +978,51 @@ const copyToClipboard = async (text) => {
     }
 }
 
-const togglePrivateKey = () => {
-    showPrivateKey.value = !showPrivateKey.value
+const regenerateSecretKey = async () => {
+    const question = apiKeys.value.hasSecretKey
+        ? 'Möchten Sie wirklich einen neuen Private Key erzeugen? Der bisherige Schlüssel wird sofort ungültig, bestehende Server-Integrationen funktionieren dann nicht mehr.'
+        : 'Möchten Sie einen Private Key für die Server-Integration erzeugen?'
+
+    if (!confirm(question)) {
+        return
+    }
+
+    apiKeys.value.secretLoading = true
+    try {
+        const response = await axios.post(route('admin.widget.regenerate-secret-key'))
+        newSecretKey.value = response.data.secret_key
+        applySecretKeyInfo(response.data)
+        success('Private Key wurde erzeugt.')
+    } catch (error) {
+        console.error('Fehler beim Erzeugen des Private Keys:', error)
+        toastError('Der Private Key konnte nicht erzeugt werden.')
+    } finally {
+        apiKeys.value.secretLoading = false
+    }
+}
+
+const applySecretKeyInfo = (data) => {
+    apiKeys.value.hasSecretKey = !!data.has_secret_key
+    apiKeys.value.secretKeyLast4 = data.secret_key_last4 || ''
+    apiKeys.value.secretKeyGeneratedAt = data.secret_key_generated_at || null
+}
+
+const loadLegalUrls = async () => {
+    try {
+        const response = await axios.get(route('settings.legal-urls.index'))
+        legalUrls.value = response.data.legal_urls || []
+    } catch (error) {
+        // Only used for a hint; the REST API works without it.
+        console.error('Fehler beim Laden der rechtlichen Dokumente:', error)
+    }
 }
 
 const regenerateApiKeys = async () => {
-    if (confirm('Möchten Sie wirklich neue API-Schlüssel generieren? Die alten Schlüssel werden dadurch ungültig!')) {
+    if (confirm('Möchten Sie wirklich einen neuen Public Key generieren? Der bisherige Schlüssel wird ungültig, das Einbettungs-Snippet auf Ihrer Website muss danach aktualisiert werden.')) {
         try {
             const response = await axios.post(route('admin.widget.regenerate-api-key'))
             apiKeys.value.public = response.data.api_key
-            success('API-Keys erfolgreich neu generiert!')
+            success('Public Key wurde neu generiert.')
         } catch (error) {
             console.error('Fehler beim Generieren:', error)
             toastError('Fehler beim Generieren des API-Keys')
@@ -961,7 +1039,7 @@ const loadApiKeys = async () => {
     try {
         const response = await axios.get(route('admin.widget.api-keys'))
         apiKeys.value.public = response.data.public_key
-        apiKeys.value.private = response.data.private_key
+        applySecretKeyInfo(response.data)
     } catch (error) {
         console.error('Fehler beim Laden der API Keys:', error)
         apiKeys.value.error = 'API-Schlüssel konnten nicht geladen werden'
@@ -970,21 +1048,22 @@ const loadApiKeys = async () => {
     }
 }
 
-// API Keys nur laden, wenn Widget aktiviert ist
+// Load the API keys only while the widget is enabled
 watch(() => settings.value.widget_enabled, (newValue) => {
     if (newValue && !apiKeys.value.public && !apiKeys.value.loading) {
         loadApiKeys()
     }
 })
 
-// Initial laden, wenn Widget bereits aktiviert ist
+// Initial load if the widget is already enabled
 onMounted(() => {
     if (settings.value.widget_enabled) {
         loadApiKeys()
     }
 
-    // Lade verfügbare Verträge
+    // Load the available plans
     loadAvailableContracts()
+    loadLegalUrls()
 })
 </script>
 

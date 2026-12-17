@@ -20,20 +20,20 @@
         <div class="bg-surface rounded-lg shadow-sm border border-line p-6">
           <div class="flex justify-between items-start mb-6">
             <div>
-              <div class="flex items-center space-x-3 mb-2">
+              <div class="flex flex-wrap items-center gap-3 mb-2">
                 <h1 class="text-2xl font-bold text-ink tabular-nums">{{ membershipPlan.name }}</h1>
                 <span
                   :class="{
                     'bg-success-soft text-success-strong': membershipPlan.is_active,
                     'bg-fill text-ink': !membershipPlan.is_active
                   }"
-                  class="px-3 py-1 rounded-full text-sm font-medium"
+                  class="px-3 py-1 rounded-full text-sm font-medium whitespace-nowrap"
                 >
                   {{ membershipPlan.is_active ? 'Aktiv' : 'Inaktiv' }}
                 </span>
                 <span
                   v-if="membershipPlan.start_date_mode === 'fixed' && membershipPlan.fixed_start_date"
-                  class="px-3 py-1 rounded-full text-sm font-medium bg-info-soft text-info-strong"
+                  class="px-3 py-1 rounded-full text-sm font-medium whitespace-nowrap bg-info-soft text-info-strong"
                 >
                   Start: {{ formatDate(membershipPlan.fixed_start_date) }}
                 </span>

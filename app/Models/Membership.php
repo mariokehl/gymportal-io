@@ -230,6 +230,21 @@ class Membership extends Model
         );
     }
 
+    /**
+     * Whether a pause is scheduled or running, i.e. its period has not ended yet.
+     *
+     * memberships:update-statuses clears the pause period once it is over, so a
+     * stale period only remains where that job did not run; it does not count.
+     */
+    public function hasOpenPause(): bool
+    {
+        if (! $this->pause_start_date) {
+            return false;
+        }
+
+        return ! $this->pause_end_date || $this->pause_end_date->copy()->startOfDay()->gte(today());
+    }
+
     public function getIsActiveAttribute()
     {
         return $this->status === 'active';

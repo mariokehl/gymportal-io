@@ -11,17 +11,25 @@ use App\Models\User;
 use App\Rules\SafeCss;
 use App\Services\CssSanitizer;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Inertia\Response;
 
 class SettingController extends Controller
 {
     use AuthorizesRequests;
 
+    /**
+     * Show the settings page of the current gym.
+     *
+     * @return Response|RedirectResponse
+     */
     public function index()
     {
         /** @var User $user */
@@ -46,14 +54,18 @@ class SettingController extends Controller
             'gymUsers' => $gymUsers,
             'pendingInvitations' => $pendingInvitations,
             'user' => $user,
-            // Inline-Bearbeitung des Team-Mitglied-Namens ist dem Gym-Besitzer
-            // vorbehalten.
+            // Inline editing of a team member's name is reserved for the gym
+            // owner.
             'isGymOwner' => $user->id === $currentGym->owner_id,
         ]);
     }
 
     /**
      * Persist the symbol shown in the sidebar and the organization switcher.
+     *
+     * @param  UpdateGymSymbolRequest  $request  Symbol type and emoji
+     * @param  Gym  $gym  The gym to update
+     * @return JsonResponse
      */
     public function updateGymSymbol(UpdateGymSymbolRequest $request, Gym $gym)
     {
@@ -78,9 +90,16 @@ class SettingController extends Controller
         ]);
     }
 
+    /**
+     * Update the master data of a gym.
+     *
+     * @param  Request  $request  The gym master data
+     * @param  Gym  $gym  The gym to update
+     * @return JsonResponse
+     */
     public function updateGym(Request $request, Gym $gym)
     {
-        // Überprüfen ob der Benutzer berechtigt ist
+        // Check that the user is authorized
         $this->authorize('update', $gym);
 
         $validated = $request->validate([
@@ -120,6 +139,12 @@ class SettingController extends Controller
         ]);
     }
 
+    /**
+     * Upload a new logo for a gym and replace the previous one.
+     *
+     * @param  Request  $request  The logo file and gym_id
+     * @return RedirectResponse
+     */
     public function uploadLogo(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -151,18 +176,18 @@ class SettingController extends Controller
 
             $this->authorize('update', $gym);
 
-            // Altes Logo löschen falls vorhanden
+            // Delete the previous logo, if any
             if ($gym->logo_path) {
                 Storage::disk('public')->delete($gym->logo_path);
             }
 
-            // Eindeutigen Dateinamen generieren
+            // Generate a unique file name
             $fileName = time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
 
-            // Datei in den logos Ordner speichern
+            // Store the file in the logos folder
             $logoPath = $file->storeAs('logos', $fileName, 'public');
 
-            // Gym Model aktualisieren
+            // Update the gym model
             $gym->update(['logo_path' => $logoPath]);
 
             return back()->with([
@@ -177,6 +202,12 @@ class SettingController extends Controller
         }
     }
 
+    /**
+     * Delete the logo of a gym.
+     *
+     * @param  Request  $request  The gym_id of the gym
+     * @return RedirectResponse
+     */
     public function deleteLogo(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -206,16 +237,23 @@ class SettingController extends Controller
         }
     }
 
+    /**
+     * Change the role of a team member.
+     *
+     * @param  Request  $request  The new role
+     * @param  GymUser  $gymUser  The team membership to change
+     * @return RedirectResponse|JsonResponse
+     */
     public function updateGymUser(Request $request, GymUser $gymUser)
     {
-        // Überprüfen ob der Benutzer berechtigt ist
+        // Check that the user is authorized
         $this->authorize('update', $gymUser->gym);
 
         $validated = $request->validate([
             'role' => 'required|in:admin,staff,trainer',
         ]);
 
-        // Verhindern, dass der Besitzer seine eigene Rolle ändert
+        // Prevent the owner from changing their own role
         if ($gymUser->user_id === Auth::id() && $gymUser->role === 'owner') {
             return redirect()->back()->with('error', 'Sie können Ihre eigene Besitzer-Rolle nicht ändern.');
         }
@@ -229,11 +267,18 @@ class SettingController extends Controller
         ]);
     }
 
+    /**
+     * Rename a team member (gym owner only).
+     *
+     * @param  Request  $request  The new first and last name
+     * @param  GymUser  $gymUser  The team membership to rename
+     * @return JsonResponse
+     */
     public function updateGymUserName(Request $request, GymUser $gymUser)
     {
-        // Nur der Besitzer des Gyms darf den Namen eines Team-Mitglieds ändern.
-        // GymPolicy::delete ist owner-only (im Gegensatz zu update/manage, die
-        // auch Admins erlauben) und bildet diese Beschränkung exakt ab.
+        // Only the gym owner may change a team member's name. GymPolicy::delete
+        // is owner-only (unlike update/manage, which also allow admins) and
+        // matches this restriction exactly.
         $this->authorize('delete', $gymUser->gym);
 
         $validated = $request->validate([
@@ -255,12 +300,18 @@ class SettingController extends Controller
         ]);
     }
 
+    /**
+     * Remove a team member from the gym.
+     *
+     * @param  GymUser  $gymUser  The team membership to remove
+     * @return RedirectResponse|JsonResponse
+     */
     public function destroyGymUser(GymUser $gymUser)
     {
-        // Überprüfen ob der Benutzer berechtigt ist
+        // Check that the user is authorized
         $this->authorize('update', $gymUser->gym);
 
-        // Verhindern, dass der Besitzer sich selbst entfernt
+        // Prevent the owner from removing themselves
         if ($gymUser->user_id === Auth::id() && $gymUser->role === 'owner') {
             return redirect()->back()->with('error', 'Sie können sich nicht selbst aus dem Team entfernen.');
         }
@@ -274,7 +325,9 @@ class SettingController extends Controller
     }
 
     /**
-     * Legal URLs abrufen
+     * Return the legal URLs of the current gym, keyed by type.
+     *
+     * @return JsonResponse
      */
     public function getLegalUrls()
     {
@@ -292,6 +345,9 @@ class SettingController extends Controller
                 'type' => $url->type,
                 'label' => $url->label,
                 'url' => $url->url,
+                'version' => $url->version,
+                'valid_from' => $url->valid_from?->format('Y-m-d'),
+                'version_label' => $url->versionLabel(),
             ];
         });
 
@@ -303,7 +359,11 @@ class SettingController extends Controller
     }
 
     /**
-     * Legal URL erstellen oder aktualisieren
+     * Create or update the legal URL of one type, including its version label
+     * and validity date.
+     *
+     * @param  Request  $request  type, url, version and valid_from
+     * @return JsonResponse
      */
     public function storeLegalUrl(Request $request)
     {
@@ -320,6 +380,8 @@ class SettingController extends Controller
         $validated = $request->validate([
             'type' => 'required|string|in:'.implode(',', array_keys(GymLegalUrl::getTypes())),
             'url' => 'required|url|max:2048',
+            'version' => 'nullable|string|max:50',
+            'valid_from' => 'nullable|date',
         ]);
 
         $legalUrl = GymLegalUrl::updateOrCreate(
@@ -329,6 +391,8 @@ class SettingController extends Controller
             ],
             [
                 'url' => $validated['url'],
+                'version' => $validated['version'] ?? null,
+                'valid_from' => $validated['valid_from'] ?? null,
             ]
         );
 
@@ -339,13 +403,19 @@ class SettingController extends Controller
                 'type' => $legalUrl->type,
                 'label' => $legalUrl->label,
                 'url' => $legalUrl->url,
+                'version' => $legalUrl->version,
+                'valid_from' => $legalUrl->valid_from?->format('Y-m-d'),
+                'version_label' => $legalUrl->versionLabel(),
             ],
             'message' => 'URL wurde erfolgreich gespeichert.',
         ]);
     }
 
     /**
-     * Legal URL löschen
+     * Delete a legal URL of the current gym.
+     *
+     * @param  GymLegalUrl  $legalUrl  The legal URL to delete
+     * @return JsonResponse
      */
     public function destroyLegalUrl(GymLegalUrl $legalUrl)
     {
@@ -368,7 +438,10 @@ class SettingController extends Controller
     }
 
     /**
-     * Vertragseinstellungen aktualisieren
+     * Update the contract settings of the current gym.
+     *
+     * @param  Request  $request  Contract settings and gym-level contract fields
+     * @return JsonResponse
      */
     public function updateContractSettings(Request $request)
     {
@@ -390,7 +463,7 @@ class SettingController extends Controller
             'free_trial_membership_name' => 'nullable|string|max:255',
         ]);
 
-        // Gym-Level Felder separat speichern
+        // Store gym-level fields separately
         $gymFields = [];
         if (array_key_exists('contracts_start_first_of_month', $validated)) {
             $gymFields['contracts_start_first_of_month'] = $validated['contracts_start_first_of_month'];
@@ -399,7 +472,7 @@ class SettingController extends Controller
             $gymFields['free_trial_membership_name'] = $validated['free_trial_membership_name'];
         }
 
-        // Contract-Settings (JSON) speichern
+        // Store the contract settings (JSON)
         $contractSettings = [
             'signing_method' => $validated['signing_method'],
             'contract_template_body' => $validated['contract_template_body'] ?? null,
@@ -418,7 +491,10 @@ class SettingController extends Controller
     }
 
     /**
-     * Vertragsvorlage mit Beispieldaten als Vorschau rendern
+     * Render the contract template with sample data as a preview.
+     *
+     * @param  Request  $request  The contract_template_body to render
+     * @return JsonResponse
      */
     public function previewContractTemplate(Request $request)
     {
@@ -475,7 +551,11 @@ class SettingController extends Controller
     }
 
     /**
-     * PWA-Einstellungen aktualisieren
+     * Update the PWA settings of a gym.
+     *
+     * @param  Request  $request  The PWA settings
+     * @param  Gym  $gym  The gym to update
+     * @return JsonResponse
      */
     public function updatePwaSettings(Request $request, Gym $gym)
     {
