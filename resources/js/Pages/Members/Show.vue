@@ -115,7 +115,7 @@
         @status-changed="handleStatusChanged"
       />
 
-      <!-- Fraud-Warnbanner -->
+      <!-- Fraud warning banner -->
       <div v-if="fraudCheck" class="bg-warning-subtle border border-warning rounded-lg shadow p-4">
         <div class="flex items-start gap-3">
           <AlertCircle class="w-5 h-5 text-warning mt-0.5 flex-shrink-0" />
@@ -458,7 +458,7 @@ const memberNumber = computed({
   },
 })
 
-// Sperrliste (the form itself lives in BlockMemberModal)
+// Block list (the form itself lives in BlockMemberModal)
 const showBlockModal = ref(false)
 const activeTab = ref('personal')
 const documentCount = ref(0)
@@ -526,10 +526,10 @@ const tabs = computed(() => {
   return baseTabs
 })
 
-// Status-Change Handler
+// Status change handler
 const handleStatusChanged = (newStatus) => {
-  // Die Seite wird automatisch durch Inertia aktualisiert.
-  // Dokumente-Tab neu laden, da bei Aktivierung ggf. Verträge generiert werden.
+  // Inertia refreshes the page automatically.
+  // Reload the documents tab, since activation may generate contracts.
   if (newStatus === 'active') {
     memberDocumentsTab.value?.fetchDocuments()
   }
@@ -575,7 +575,7 @@ const closeCancelMembership = () => {
   selectedMembership.value = null
 }
 
-// Widerruf gemäß § 356a BGB
+// Withdrawal under § 356a BGB
 const forceWithdraw = ref(false)
 
 const openWithdrawMembership = (membership, force = false) => {
