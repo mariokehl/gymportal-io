@@ -32,6 +32,10 @@
                                 class="text-sm text-brand-ink hover:text-brand-ink-strong truncate block max-w-md">
                                 {{ legalUrl.url }}
                             </a>
+                            <p v-if="isContractConsentType(legalUrl.type)" class="text-xs text-ink-muted mt-0.5">
+                                Version: {{ legalUrl.version || 'nicht gesetzt (automatisch: ' + legalUrl.version_label + ')' }}
+                                <span v-if="legalUrl.valid_from"> · gültig ab {{ formatDate(legalUrl.valid_from) }}</span>
+                            </p>
                         </div>
                     </div>
                     <div class="flex items-center space-x-2 ml-4">
@@ -82,6 +86,23 @@
                                     placeholder="https://example.com/document.pdf"
                                     class="field block w-full px-3 py-1.5" />
                             </div>
+                        </div>
+                        <div v-if="isContractConsentType(form.type)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label for="legal-urls-manager-form-version" class="block text-sm font-medium text-ink-secondary mb-1">Version</label>
+                                <input id="legal-urls-manager-form-version" v-model="form.version" type="text" maxlength="50"
+                                    placeholder="z. B. 2026-01"
+                                    class="field block w-full px-3 py-1.5" />
+                            </div>
+                            <div>
+                                <label for="legal-urls-manager-form-valid-from" class="block text-sm font-medium text-ink-secondary mb-1">Gültig ab</label>
+                                <input id="legal-urls-manager-form-valid-from" v-model="form.valid_from" type="date"
+                                    class="field block w-full px-3 py-1.5" />
+                            </div>
+                            <p class="md:col-span-2 text-xs text-ink-muted">
+                                Bei jedem Online-Vertragsabschluss wird protokolliert, welche Version dieses Textes galt.
+                                Erhöhen Sie die Version, sobald Sie den Inhalt ändern.
+                            </p>
                         </div>
                         <div class="flex justify-end space-x-3">
                             <button type="button" @click="cancelForm"
@@ -135,10 +156,16 @@ const legalUrls = ref([])
 const availableTypes = ref({})
 const editingId = ref(null)
 
-const form = ref({
-    type: '',
-    url: ''
-})
+const emptyForm = () => ({ type: '', url: '', version: '', valid_from: '' })
+
+const form = ref(emptyForm())
+
+// Texts whose version is recorded in the consent log of online contracts
+const CONTRACT_CONSENT_TYPES = ['terms_and_conditions', 'cancellation_policy', 'privacy_policy']
+
+const isContractConsentType = (type) => CONTRACT_CONSENT_TYPES.includes(type)
+
+const formatDate = (value) => new Date(value).toLocaleDateString('de-DE')
 
 // Computed
 const usedTypes = computed(() => legalUrls.value.map(u => u.type))
@@ -191,7 +218,7 @@ const startAdding = () => {
     isAdding.value = true
     isEditing.value = false
     editingId.value = null
-    form.value = { type: '', url: '' }
+    form.value = emptyForm()
 }
 
 const editUrl = (legalUrl) => {
@@ -200,7 +227,9 @@ const editUrl = (legalUrl) => {
     editingId.value = legalUrl.id
     form.value = {
         type: legalUrl.type,
-        url: legalUrl.url
+        url: legalUrl.url,
+        version: legalUrl.version || '',
+        valid_from: legalUrl.valid_from || ''
     }
 }
 
@@ -208,13 +237,17 @@ const cancelForm = () => {
     isAdding.value = false
     isEditing.value = false
     editingId.value = null
-    form.value = { type: '', url: '' }
+    form.value = emptyForm()
 }
 
 const saveUrl = async () => {
     isSaving.value = true
     try {
-        const response = await axios.post(route('settings.legal-urls.store'), form.value)
+        const response = await axios.post(route('settings.legal-urls.store'), {
+            ...form.value,
+            version: form.value.version || null,
+            valid_from: form.value.valid_from || null
+        })
 
         if (response.data.success) {
             const savedUrl = response.data.legal_url

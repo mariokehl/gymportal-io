@@ -7,6 +7,7 @@ use App\Events\MemberRegistered;
 use App\Events\MembershipActivated;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Mail\SepaMandateRequiredMail;
+use App\Models\ContractConsent;
 use App\Models\FraudCheck;
 use App\Models\Gym;
 use App\Models\Member;
@@ -29,7 +30,12 @@ class WidgetService
     ) {}
 
     /**
-     * Widget-Registrierung initialisieren
+     * Starts a widget registration: stores a pending WidgetRegistration and
+     * tracks the start of the sign-up.
+     *
+     * @param  Gym  $gym  The gym the visitor signs up with
+     * @param  array<string, mixed>  $data  plan_id, first_name, last_name, widget_session and optional session_id/referrer
+     * @return WidgetRegistration The pending registration
      */
     public function initializeRegistration(Gym $gym, array $data): WidgetRegistration
     {
@@ -54,7 +60,18 @@ class WidgetService
     }
 
     /**
-     * Vollständige Registrierung verarbeiten - erweitert um Mollie-Support
+     * Processes a complete registration: fraud check, member, payment method,
+     * membership (with an optional free period), consent log, payments and
+     * add-ons. For Mollie redirect methods a payment is created and its
+     * checkout URL returned instead.
+     *
+     * @param  Gym  $gym  The gym the member signs up with
+     * @param  array<string, mixed>  $data  Validated registration data incl. payment_method, widget_session,
+     *                                      legal_consents and consent_* context
+     * @return array<string, mixed> The response for the widget API (member, membership, plan, next steps)
+     *                              or ['error' => …] when the sign-up was rejected
+     *
+     * @throws \Exception When creating the records fails; the transaction is rolled back
      */
     public function processRegistration(Gym $gym, array $data): array
     {
@@ -76,7 +93,7 @@ class WidgetService
                 }
             }
 
-            // Betrugsprävention: Registrierungsdaten gegen Sperrliste prüfen
+            // Fraud prevention: check the registration data against the blocklist
             $fraudResult = app(FraudDetectionService::class)->checkRegistration($gym->id, $data);
 
             if ($fraudResult->isBlocked()) {
@@ -122,13 +139,13 @@ class WidgetService
                 ],
             ]);
 
-            // FraudCheck mit Member verknüpfen (Audit-Trail)
+            // Link the fraud check to the member (audit trail)
             if ($fraudResult->fraudCheckId) {
                 FraudCheck::where('id', $fraudResult->fraudCheckId)
                     ->update(['member_id' => $member->id]);
             }
 
-            // Flagged: Status auf pending setzen
+            // Flagged: keep the member pending until staff review it
             if ($fraudResult->isFlagged()) {
                 $member->update(['status' => 'pending']);
             }
@@ -137,7 +154,7 @@ class WidgetService
 
             $paymentMethod = $this->createPaymentMethod($member, $data);
 
-            // Mitgliedschaft erstellen (mit optionalem Gratis-Zeitraum)
+            // Create the membership (with an optional free period)
             $membershipResult = $this->createMembershipWithOptionalFreePeriod($member, $plan, $data['payment_method']);
             $membership = $membershipResult['membership'];
             $freeMembership = $membershipResult['free_membership'];
@@ -166,6 +183,15 @@ class WidgetService
 
                 $registration->update($registrationUpdate);
             }
+
+            // Consent log of the legal texts (both payment paths)
+            app(ContractConsentService::class)->record($gym, $member, $membership, $data['legal_consents'] ?? null, [
+                'channel' => $data['consent_channel'] ?? ContractConsent::CHANNEL_WIDGET,
+                'ip_address' => $data['consent_ip_address'] ?? request()->ip(),
+                'user_agent' => $data['consent_user_agent'] ?? request()->userAgent(),
+                'plan_id' => $plan->id,
+                'widget_registration_id' => $registration?->id,
+            ]);
 
             if ($requiresMollieCheckout) {
                 $mollieResult = $this->createMolliePayment($member, $plan, $membership, $data);
@@ -238,9 +264,9 @@ class WidgetService
             $membership->refresh();
             app(MemberService::class)->sendWelcomeEmail($member, $gym, $membership->contract_file_path);
 
-            // SEPA-Mandat wird aktuell nicht automatisch versendet.
-            // Später: Bei Standard-SEPA-Lastschrift soll das Mandat manuell aus dem Backend
-            // über den Button "Mandat versenden" ausgelöst werden (Button aktuell ohne Funktion).
+            // The SEPA mandate is currently not sent automatically.
+            // Later: for standard SEPA direct debit, staff will send the mandate manually from the
+            // backend via the "Mandat versenden" button (the button has no function yet).
             if ($paymentMethod && $paymentMethod->requiresSepaMandate()) {
                 $this->handleSepaMandate($member, $paymentMethod, $gym);
             }
@@ -289,7 +315,7 @@ class WidgetService
                 ];
             }
 
-            // Gratis-Zeitraum Info hinzufügen wenn vorhanden
+            // Add the free period, if there is one
             if ($freeMembership) {
                 $response['free_period'] = [
                     'membership_id' => $freeMembership->id,
@@ -319,7 +345,11 @@ class WidgetService
     }
 
     /**
-     * Prüft ob die Zahlungsmethode einen Mollie-Checkout benötigt (Weiterleitung)
+     * Whether the payment method needs a Mollie checkout (redirect).
+     * Mollie direct debit works without one.
+     *
+     * @param  string  $paymentMethod  Payment method key, e.g. mollie_creditcard
+     * @return bool True for Mollie methods other than direct debit
      */
     private function requiresMollieCheckout(string $paymentMethod): bool
     {
@@ -327,7 +357,14 @@ class WidgetService
     }
 
     /**
-     * Mollie-Payment erstellen und Checkout-URL generieren
+     * Creates the first Mollie payment (first fee plus setup fee) and returns
+     * its checkout URL.
+     *
+     * @param  Member  $member  The new member
+     * @param  MembershipPlan  $plan  The chosen plan
+     * @param  Membership  $membership  The new membership
+     * @param  array<string, mixed>  $data  Registration data incl. payment_method and widget_session
+     * @return array{checkout_url: string, payment_id: string, amount: float}
      */
     private function createMolliePayment(Member $member, MembershipPlan $plan, Membership $membership, array $data): array
     {
@@ -398,9 +435,14 @@ class WidgetService
     }
 
     /**
-     * Mollie-Payment-Return verarbeiten
+     * Processes the status of a Mollie payment after the checkout: activates
+     * the membership when it was paid and bills the selected add-ons.
      *
-     * @param  bool  $sendNotifications  Ob Willkommens-E-Mail und MemberRegistered Event gesendet werden sollen
+     * @param  Gym  $gym  The gym the payment belongs to
+     * @param  string  $sessionId  Session id of the widget registration
+     * @param  string  $paymentId  Mollie payment id
+     * @param  bool  $sendNotifications  Whether to send the welcome e-mail and dispatch MemberRegistered
+     * @return array<string, mixed> success, status and message for the widget
      */
     public function processMollieReturn(Gym $gym, string $sessionId, string $paymentId, bool $sendNotifications = true): array
     {
@@ -426,7 +468,7 @@ class WidgetService
             ]);
 
             if ($molliePayment->isPaid()) {
-                // Nicht aktivieren wenn Fraud-Flag vorliegt — Admin muss manuell freigeben
+                // Do not activate a member flagged by fraud detection; staff must approve manually
                 $hasFraudFlag = FraudCheck::where('member_id', $member->id)
                     ->where('action', 'flagged')
                     ->exists();
@@ -445,7 +487,7 @@ class WidgetService
 
                 $paymentMethod = $mollieService->activateMolliePaymentMethod($gym, $member->id, $localPayment->payment_method);
 
-                // Mitgliedschaft wurde aktiviert → Event dispatchen (Vertragserstellung etc.)
+                // The membership was activated: dispatch the event (contract creation etc.)
                 MembershipActivated::dispatch($membership);
 
                 // Bill add-ons once, unless this has already happened
@@ -558,7 +600,13 @@ class WidgetService
     }
 
     /**
-     * PaymentMethod basierend auf Zahlungsart erstellen
+     * Creates the payment method record for the chosen payment method.
+     * Mollie redirect methods get theirs after the checkout.
+     *
+     * @param  Member  $member  The new member
+     * @param  array<string, mixed>  $data  Registration data incl. payment_method, iban, account_holder
+     *                                      and sepa_mandate_acknowledged
+     * @return PaymentMethod|null The created payment method, or null for Mollie redirect and unknown methods
      */
     private function createPaymentMethod(Member $member, array $data): ?PaymentMethod
     {
@@ -618,8 +666,11 @@ class WidgetService
     }
 
     /**
-     * Mitgliedschaft erstellen (mit optionalem Gratis-Zeitraum)
+     * Creates the membership, with an optional free period before it.
      *
+     * @param  Member  $member  The new member
+     * @param  MembershipPlan  $plan  The chosen plan
+     * @param  string  $paymentMethod  Payment method key; determines the initial status
      * @return array{membership: Membership, free_membership: ?Membership}
      */
     private function createMembershipWithOptionalFreePeriod(Member $member, MembershipPlan $plan, string $paymentMethod): array
@@ -627,18 +678,28 @@ class WidgetService
         $memberService = app(MemberService::class);
         $startDate = Carbon::parse($member->joined_date);
 
-        // Erstelle Mitgliedschaft mit optionalem Gratis-Zeitraum
+        // Create the membership with an optional free period
         $result = $memberService->createMembershipWithFreePeriod(
             $member,
             $plan,
             $startDate,
             $this->determineMembershipStatus($paymentMethod, null),
-            false // Widget startet nie sofort, immer mit Gratis-Zeitraum wenn Option aktiviert
+            false // The widget never starts immediately; it always uses the free period when that option is enabled
         );
 
         return $result;
     }
 
+    /**
+     * Creates the pending first payment and, if the plan has one, the setup
+     * fee payment.
+     *
+     * @param  Member  $member  The new member
+     * @param  MembershipPlan  $plan  The chosen plan
+     * @param  Membership  $membership  The new membership
+     * @param  PaymentMethod|null  $paymentMethod  Payment method the payments are collected with
+     * @return PaymentCreationResult The created setup fee and first payment
+     */
     private function createPayment(
         Member $member,
         MembershipPlan $plan,
@@ -679,7 +740,11 @@ class WidgetService
      * Included add-ons are part of the plan and therefore NOT billed: they are
      * attached with a price snapshot of 0 and without a payment.
      *
-     * @param  array<int, mixed>  $data
+     * @param  Member  $member  The new member
+     * @param  MembershipPlan  $plan  The chosen plan with its add-ons
+     * @param  Membership  $membership  The membership the add-ons are linked to
+     * @param  array<int, mixed>  $data  Registration data incl. selected_addons
+     * @param  PaymentMethod|null  $memberDefaultPaymentMethod  Payment method the add-on payments are collected with
      */
     private function attachAndBillAddons(
         Member $member,
@@ -727,7 +792,10 @@ class WidgetService
     }
 
     /**
-     * Member-Status basierend auf Zahlungsmethode bestimmen
+     * Initial member status for the payment method.
+     *
+     * @param  string  $paymentMethod  Payment method key
+     * @return string The member status
      */
     private function determineMemberStatus(string $paymentMethod): string
     {
@@ -740,7 +808,11 @@ class WidgetService
     }
 
     /**
-     * Mitgliedschaftsstatus basierend auf Zahlungsmethode und PaymentMethod bestimmen
+     * Initial membership status for the payment method.
+     *
+     * @param  string  $paymentMethod  Payment method key
+     * @param  PaymentMethod|null  $paymentMethodModel  The created payment method, if any
+     * @return string The membership status
      */
     private function determineMembershipStatus(string $paymentMethod, ?PaymentMethod $paymentMethodModel): string
     {
@@ -753,7 +825,12 @@ class WidgetService
     }
 
     /**
-     * Next Steps basierend auf Zahlungsmethode und PaymentMethod
+     * Next steps shown to the new member, depending on the payment method.
+     *
+     * @param  string  $paymentMethod  Payment method key
+     * @param  Member  $member  The new member
+     * @param  PaymentMethod|null  $paymentMethodModel  The created payment method, if any
+     * @return array<string, mixed> Title, description and further hints
      */
     private function getNextSteps(string $paymentMethod, Member $member, ?PaymentMethod $paymentMethodModel): array
     {
@@ -823,7 +900,12 @@ class WidgetService
     }
 
     /**
-     * Analytics-Event tracken
+     * Records an analytics event of the widget. Errors are logged, never thrown.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  string  $eventType  Event type, e.g. registration_completed
+     * @param  string|null  $step  Widget step the event belongs to
+     * @param  array<string, mixed>  $data  Additional event data
      */
     public function trackEvent(Gym $gym, string $eventType, ?string $step = null, array $data = []): void
     {
@@ -849,7 +931,11 @@ class WidgetService
     }
 
     /**
-     * PaymentMethod Analytics tracken
+     * Records the creation of a payment method for the widget analytics.
+     *
+     * @param  string  $sessionId  Widget session id
+     * @param  PaymentMethod  $paymentMethod  The created payment method
+     * @param  Gym  $gym  The gym
      */
     private function trackPaymentMethodCreation(string $sessionId, PaymentMethod $paymentMethod, Gym $gym): void
     {
@@ -888,23 +974,32 @@ class WidgetService
     }
 
     /**
-     * SEPA-Lastschriftmandat behandeln
+     * Handles the SEPA direct debit mandate: sends it to the member and
+     * notifies the gym.
      *
-     * @internal Aktuell nicht verwendet. Wird später für manuellen Versand aus dem Backend genutzt
-     *            (Button "Mandat versenden").
+     * @internal Currently unused. Will be used for sending the mandate manually from the backend
+     *            ("Mandat versenden" button).
+     *
+     * @param  Member  $member  The member
+     * @param  PaymentMethod  $paymentMethod  The SEPA payment method
+     * @param  Gym  $gym  The gym
      */
     private function handleSepaMandate(Member $member, PaymentMethod $paymentMethod, Gym $gym): void
     {
-        return; // Absichtlich ohne Funktion!
+        return; // Intentionally a no-op!
 
         $this->sendSepaMandateEmail($member, $paymentMethod, $gym);
         $this->notifyGymAboutSepaMandate($member, $paymentMethod, $gym);
     }
 
     /**
-     * SEPA-Mandat E-Mail senden
+     * Sends the SEPA mandate e-mail to the member.
      *
-     * @internal Aktuell nicht verwendet. Siehe handleSepaMandate().
+     * @internal Currently unused, see handleSepaMandate().
+     *
+     * @param  Member  $member  The member
+     * @param  PaymentMethod  $paymentMethod  The SEPA payment method
+     * @param  Gym  $gym  The gym
      */
     private function sendSepaMandateEmail(Member $member, PaymentMethod $paymentMethod, Gym $gym): void
     {
@@ -915,9 +1010,13 @@ class WidgetService
     }
 
     /**
-     * Gym über neues SEPA-Mandat benachrichtigen
+     * Notifies the gym about a new SEPA mandate.
      *
-     * @internal Aktuell nicht verwendet. Siehe handleSepaMandate().
+     * @internal Currently unused, see handleSepaMandate().
+     *
+     * @param  Member  $member  The member
+     * @param  PaymentMethod  $paymentMethod  The SEPA payment method
+     * @param  Gym  $gym  The gym
      */
     private function notifyGymAboutSepaMandate(Member $member, PaymentMethod $paymentMethod, Gym $gym): void
     {
@@ -933,7 +1032,11 @@ class WidgetService
     }
 
     /**
-     * E-Mail-Adresse validieren (Duplikat-Check)
+     * Checks whether an e-mail address is still free at the gym.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  string  $email  E-mail address to check
+     * @return array{valid: bool, message?: string, existing_member?: Member}
      */
     public function validateEmail(Gym $gym, string $email): array
     {
@@ -953,9 +1056,12 @@ class WidgetService
     }
 
     /**
-     * Widget-Statistiken abrufen
+     * Returns widget statistics.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @return array<string, mixed> Registration and analytics figures
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getWidgetStats(Gym $gym): array
@@ -998,9 +1104,12 @@ class WidgetService
     }
 
     /**
-     * Widget-Konfiguration validieren
+     * Validates the widget configuration.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @return array<int, string> Error messages; empty when the configuration is valid
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function validateWidgetConfig(Gym $gym): array
@@ -1030,9 +1139,12 @@ class WidgetService
     }
 
     /**
-     * Widget-Vorschau generieren
+     * Generates a widget preview.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @return string The rendered preview HTML
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function generatePreview(Gym $gym): string
@@ -1047,9 +1159,13 @@ class WidgetService
     }
 
     /**
-     * Plan-Auswahl validieren
+     * Validates a plan selection.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  int  $planId  ID of the selected plan
+     * @return bool Whether the plan is an active plan of the gym
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function validatePlanSelection(Gym $gym, int $planId): bool
@@ -1061,9 +1177,13 @@ class WidgetService
     }
 
     /**
-     * Gutschein-Code validieren
+     * Validates a voucher code.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  string  $code  The voucher code
+     * @return array<string, mixed> valid, plus discount data or a message
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function validateVoucherCode(Gym $gym, string $code): array
@@ -1094,9 +1214,12 @@ class WidgetService
     }
 
     /**
-     * SEPA-Mandate validieren
+     * Validates an IBAN for the SEPA mandate.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  string  $iban  The IBAN to check
+     * @return array{valid: bool, message?: string}
      */
     public function validateIban(string $iban): array
     {
@@ -1120,9 +1243,13 @@ class WidgetService
     }
 
     /**
-     * Widget-Performance-Metriken
+     * Returns widget performance metrics.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  int  $days  Length of the period in days
+     * @return array<string, mixed> Counts per funnel step and conversion rates
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getPerformanceMetrics(Gym $gym, int $days = 30): array
@@ -1172,9 +1299,12 @@ class WidgetService
     }
 
     /**
-     * Widget-Konfiguration exportieren
+     * Exports the widget configuration.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @return array<string, mixed> The exportable configuration
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function exportConfig(Gym $gym): array
@@ -1194,9 +1324,13 @@ class WidgetService
     }
 
     /**
-     * Widget-Konfiguration importieren
+     * Imports a widget configuration.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  array<string, mixed>  $config  Configuration as returned by exportConfig()
+     * @return bool Whether the import succeeded
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function importConfig(Gym $gym, array $config): bool
@@ -1234,9 +1368,13 @@ class WidgetService
     }
 
     /**
-     * Widget-Logs abrufen
+     * Returns the widget logs.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @param  int  $limit  Maximum number of entries per log
+     * @return array<string, mixed> Recent registrations and analytics events
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getWidgetLogs(Gym $gym, int $limit = 100): array
@@ -1259,9 +1397,12 @@ class WidgetService
     }
 
     /**
-     * Widget-Health-Check
+     * Runs a health check of the widget setup.
      *
-     * @deprecated Diese Funktion wird nicht mehr verwendet.
+     * @deprecated No longer used.
+     *
+     * @param  Gym  $gym  The gym
+     * @return array<string, bool> Result per check
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function healthCheck(Gym $gym): array
