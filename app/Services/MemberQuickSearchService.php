@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Gym;
 use App\Models\Member;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -10,23 +12,78 @@ class MemberQuickSearchService
 {
     public const MAX_RESULTS = 8;
 
+    public const MAX_RESULTS_PER_OTHER_GYM = 5;
+
     public const MAX_RECENT = 10;
 
-    private const COLUMNS = ['id', 'first_name', 'last_name', 'email', 'member_number', 'status'];
+    private const COLUMNS = ['id', 'gym_id', 'first_name', 'last_name', 'email', 'member_number', 'status'];
+
+    /**
+     * Search the current gym and every other gym the user can switch into.
+     * The searched gyms are derived from the user only, never from the request.
+     * Other gyms without a match are left out.
+     *
+     * @return array{
+     *     members: Collection<int, array<string, mixed>>,
+     *     gym: array{id: int, name: string}|null,
+     *     other_gyms: Collection<int, array{gym: array{id: int, name: string}, members: Collection<int, array<string, mixed>>}>
+     * }
+     */
+    public function searchForUser(User $user, string $term): array
+    {
+        return [
+            'members' => $this->searchQuery([$user->current_gym_id], $term)
+                ->limit(self::MAX_RESULTS)
+                ->get()
+                ->map(fn (Member $member) => $this->present($member)),
+            'gym' => $user->currentGym ? $this->presentGym($user->currentGym) : null,
+            'other_gyms' => $this->searchOtherGyms($user, $term),
+        ];
+    }
+
+    /**
+     * @return Collection<int, array{gym: array{id: int, name: string}, members: Collection<int, array<string, mixed>>}>
+     */
+    private function searchOtherGyms(User $user, string $term): Collection
+    {
+        // Gyms without active access are skipped: their members cannot be
+        // opened (see CheckSubscription), so they must not leak in here either.
+        $gyms = $user->accessibleGyms()
+            ->reject(fn (Gym $gym) => $gym->id === $user->current_gym_id)
+            ->filter(fn (Gym $gym) => $gym->canAccessPremiumFeatures())
+            ->sortBy(fn (Gym $gym) => $gym->getDisplayName(), SORT_NATURAL | SORT_FLAG_CASE);
+
+        if ($gyms->isEmpty()) {
+            return collect();
+        }
+
+        $membersByGym = $this->searchQuery($gyms->pluck('id')->all(), $term)
+            ->groupLimit(self::MAX_RESULTS_PER_OTHER_GYM, 'gym_id')
+            ->get()
+            ->groupBy('gym_id');
+
+        return $gyms
+            ->filter(fn (Gym $gym) => $membersByGym->has($gym->id))
+            ->map(fn (Gym $gym) => [
+                'gym' => $this->presentGym($gym),
+                'members' => $membersByGym->get($gym->id)
+                    ->map(fn (Member $member) => $this->present($member))
+                    ->values(),
+            ])
+            ->values();
+    }
 
     /**
      * Full-text search over name, email and member number. Every whitespace
      * separated term has to match at least one of the columns.
+     *
+     * @param  array<int>  $gymIds
      */
-    public function search(int $gymId, string $term): Collection
+    private function searchQuery(array $gymIds, string $term): Builder
     {
         $terms = preg_split('/\s+/', mb_strtolower(trim($term)), -1, PREG_SPLIT_NO_EMPTY);
 
-        if (empty($terms)) {
-            return collect();
-        }
-
-        $query = $this->baseQuery($gymId);
+        $query = $this->baseQuery($gymIds);
 
         foreach ($terms as $value) {
             $like = '%'.addcslashes($value, '\\%_').'%';
@@ -39,11 +96,7 @@ class MemberQuickSearchService
             });
         }
 
-        return $query->orderBy('last_name')
-            ->orderBy('first_name')
-            ->limit(self::MAX_RESULTS)
-            ->get()
-            ->map(fn (Member $member) => $this->present($member));
+        return $query->orderBy('last_name')->orderBy('first_name');
     }
 
     /**
@@ -60,7 +113,7 @@ class MemberQuickSearchService
             return collect();
         }
 
-        $members = $this->baseQuery($gymId)
+        $members = $this->baseQuery([$gymId])
             ->whereIn('id', $ids)
             ->get()
             ->keyBy('id');
@@ -71,11 +124,22 @@ class MemberQuickSearchService
             ->values();
     }
 
-    private function baseQuery(int $gymId): Builder
+    /**
+     * @param  array<int>  $gymIds
+     */
+    private function baseQuery(array $gymIds): Builder
     {
         return Member::query()
-            ->where('gym_id', $gymId)
+            ->whereIn('gym_id', $gymIds)
             ->select(self::COLUMNS);
+    }
+
+    /**
+     * @return array{id: int, name: string}
+     */
+    private function presentGym(Gym $gym): array
+    {
+        return ['id' => $gym->id, 'name' => $gym->getDisplayName()];
     }
 
     /**

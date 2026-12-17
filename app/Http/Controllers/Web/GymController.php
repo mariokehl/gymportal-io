@@ -109,7 +109,13 @@ class GymController extends Controller
 
         $user->update(['current_gym_id' => $gym->id]);
 
-        return redirect()->to($redirects->resolve($user, $gym, $validated));
+        $redirect = redirect()->to($redirects->resolve($user, $gym, $validated));
+
+        // Opening a record switches the organization as a side effect, so name
+        // the new one. The sidebar switcher is explicit and needs no toast.
+        return empty($validated['target'])
+            ? $redirect
+            : $redirect->with('info', "Sie arbeiten jetzt in der Organisation „{$gym->getDisplayName()}“.");
     }
 
     /**
