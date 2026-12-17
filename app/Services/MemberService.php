@@ -386,12 +386,12 @@ class MemberService
     }
 
     /**
-     * Neue Mitglieder für einen bestimmten Monat zählen, nach Eintrittsdatum.
+     * Count new members for a given month, by joining date.
      *
-     * joined_date ist bei Anlage über Widget, Gastzugang und Verwaltung das
-     * Anlagedatum und nach einem Import (MemberArchiveImportService) der
-     * früheste Vertragsbeginn. Nach created_at gezählt, erschien jedes
-     * importierte Mitglied im Importmonat als neu.
+     * joined_date is the creation date for members created via the widget,
+     * guest access or the admin form, and the earliest contract start after
+     * an import (MemberArchiveImportService). Counted by created_at, every
+     * imported member showed up as new in the import month.
      */
     private function getNewMembersCount(int $gymId, Carbon $month): int
     {
@@ -602,8 +602,8 @@ class MemberService
                 'month' => $month->format('M Y'),
                 'new_members' => $this->getNewMembersCount($gymId, $month),
                 'revenue' => $this->calculateMonthlyRevenue($gymId, $month),
-                // Nach Eintrittsdatum wie getNewMembersCount(), sonst beginnt die
-                // Kurve nach einem Import erst im Importmonat.
+                // By joining date like getNewMembersCount(), otherwise the curve
+                // only starts in the import month after an import.
                 'active_members' => Member::active()
                     ->where('gym_id', $gymId)
                     ->whereDate('joined_date', '<=', $month->copy()->endOfMonth())

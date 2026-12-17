@@ -68,7 +68,7 @@ class MemberServiceJoinedDateTest extends TestCase
 
         $trends = app(MemberService::class)->getDashboardStats($this->gym->id)['trends'];
 
-        // Jul bis Dez 2026; beide Mitglieder wurden heute angelegt.
+        // Jul to Dec 2026; both members were created today.
         $this->assertSame([0, 1, 1, 1, 2, 2], array_column($trends, 'active_members'));
         $this->assertSame([0, 1, 0, 0, 1, 0], array_column($trends, 'new_members'));
     }
