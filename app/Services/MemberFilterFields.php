@@ -169,6 +169,11 @@ class MemberFilterFields
             new FilterField('guest_access', 'Zugang', 'Hat Gastzugang', FilterType::Boolean,
                 fn (Builder $query, array $condition) => $query->where('members.guest_access', $condition['op'] === 'yes'),
             ),
+            new FilterField('uses_app', 'Zugang', 'Nutzt App', FilterType::Boolean,
+                fn (Builder $query, array $condition) => $condition['op'] === 'yes'
+                    ? $query->where($this->constrainUsesApp(...))
+                    : $query->whereNot($this->constrainUsesApp(...)),
+            ),
             $this->boolean('has_nfc_tag', 'Zugang', 'Hat NFC-Tag', $this->nfcAccessConfigs(...)),
             new FilterField('nfc_tag', 'Zugang', 'NFC-Tag ID', FilterType::Text,
                 fn (Builder $query, array $condition) => $this->constrainNfcTag($query, $condition),
@@ -295,6 +300,27 @@ class MemberFilterFields
     private function checkIns(QueryBuilder $query): QueryBuilder
     {
         return $query->from('check_ins')->whereColumn('check_ins.member_id', 'members.id');
+    }
+
+    /**
+     * A member uses the app when they hold a valid session of the member
+     * PWA/app or have a registered device. Guest portal sessions share the
+     * token table but do not count.
+     */
+    private function constrainUsesApp(Builder $query): void
+    {
+        $query
+            ->whereExists(fn (QueryBuilder $tokens) => $tokens->select(DB::raw(1))
+                ->from('personal_access_tokens')
+                ->whereColumn('personal_access_tokens.tokenable_id', 'members.id')
+                ->where('personal_access_tokens.tokenable_type', (new Member)->getMorphClass())
+                ->whereJsonContains('personal_access_tokens.abilities', 'member-pwa')
+                ->where(fn (QueryBuilder $valid) => $valid
+                    ->whereNull('personal_access_tokens.expires_at')
+                    ->orWhere('personal_access_tokens.expires_at', '>', now())))
+            ->orWhereExists(fn (QueryBuilder $devices) => $devices->select(DB::raw(1))
+                ->from('member_devices')
+                ->whereColumn('member_devices.member_id', 'members.id'));
     }
 
     private function accessConfigs(QueryBuilder $query): QueryBuilder

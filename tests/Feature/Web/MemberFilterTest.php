@@ -7,6 +7,7 @@ use App\Models\CheckIn;
 use App\Models\Gym;
 use App\Models\Member;
 use App\Models\MemberAccessConfig;
+use App\Models\MemberDevice;
 use App\Models\MemberNfcTag;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
@@ -245,6 +246,47 @@ class MemberFilterTest extends TestCase
 
         $this->assertSame([$guest->id], $this->idsFor($this->filterFor('guest_access', 'yes')));
         $this->assertSame([$regular->id], $this->idsFor($this->filterFor('guest_access', 'no')));
+    }
+
+    #[Test]
+    public function it_filters_by_app_usage(): void
+    {
+        $fullSession = $this->member();
+        $fullSession->createToken('member-pwa-full', ['member-pwa', 'full'], now()->addDays(7));
+        $anonymousSession = $this->member();
+        $anonymousSession->createToken('member-pwa-anonymous', ['member-pwa', 'anonymous'], now()->addYear());
+        $withoutExpiry = $this->member();
+        $withoutExpiry->createToken('member-pwa-full', ['member-pwa', 'full']);
+        $deviceOnly = $this->member();
+        MemberDevice::factory()->create(['member_id' => $deviceOnly->id]);
+        $deviceWithExpiredSession = $this->member();
+        $deviceWithExpiredSession->createToken('member-pwa-full', ['member-pwa', 'full'], now()->subDay());
+        MemberDevice::factory()->create(['member_id' => $deviceWithExpiredSession->id]);
+
+        $never = $this->member();
+        $expiredSession = $this->member();
+        $expiredSession->createToken('member-pwa-full', ['member-pwa', 'full'], now()->subDay());
+        $guestPortal = $this->member();
+        $guestPortal->createToken('guest-pwa-full', ['guest-pwa', 'full'], now()->addDays(7));
+        // Same id, but the token belongs to another kind of account.
+        $otherTokenable = $this->member();
+        $otherTokenable->createToken('member-pwa-full', ['member-pwa', 'full'])
+            ->accessToken->forceFill(['tokenable_type' => User::class])->save();
+
+        $foreignUser = Member::factory()->create();
+        $foreignUser->createToken('member-pwa-full', ['member-pwa', 'full']);
+        MemberDevice::factory()->create(['member_id' => $foreignUser->id]);
+        Member::factory()->create();
+
+        $users = [$fullSession->id, $anonymousSession->id, $withoutExpiry->id, $deviceOnly->id, $deviceWithExpiredSession->id];
+        $nonUsers = [$never->id, $expiredSession->id, $guestPortal->id, $otherTokenable->id];
+
+        $this->assertSame($users, $this->idsFor($this->filterFor('uses_app', 'yes')));
+        $this->assertSame($nonUsers, $this->idsFor($this->filterFor('uses_app', 'no')));
+        $this->assertSame([...$users, ...$nonUsers], $this->idsFor(self::filter([
+            ['conditions' => [self::condition('uses_app', 'yes')]],
+            ['conditions' => [self::condition('uses_app', 'no')]],
+        ], 'OR')));
     }
 
     #[Test]
