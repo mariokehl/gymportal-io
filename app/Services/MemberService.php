@@ -632,8 +632,10 @@ class MemberService
             'summary' => [
                 'total_members' => Member::where('gym_id', $gymId)->count(),
                 'active_members' => Member::active()->where('gym_id', $gymId)->count(),
+                // By joining date like getNewMembersCount(), so imported members
+                // count in the period they joined, not in the import period.
                 'new_members' => Member::where('gym_id', $gymId)
-                    ->whereBetween('created_at', [$startDate, $endDate])
+                    ->whereBetween('joined_date', [$startDate->toDateString(), $endDate->toDateString()])
                     ->count(),
                 'cancelled_members' => Member::inactive()->where('gym_id', $gymId)
                     ->whereBetween('updated_at', [$startDate, $endDate])

@@ -72,4 +72,23 @@ class MemberServiceJoinedDateTest extends TestCase
         $this->assertSame([0, 1, 1, 1, 2, 2], array_column($trends, 'active_members'));
         $this->assertSame([0, 1, 0, 0, 1, 0], array_column($trends, 'new_members'));
     }
+
+    #[Test]
+    public function the_report_counts_new_members_by_joining_date(): void
+    {
+        $this->member('2019-03-01');            // imported today, joined 2019
+        $this->member('2026-11-30');            // joined last month
+        $this->member('2026-12-01');            // first day of the period
+        $this->member('2026-12-31');            // last day of the period
+        $this->member('2026-12-02', Gym::factory()->create()); // other gym
+
+        $service = app(MemberService::class);
+
+        $this->assertSame(2, $service->getExportableStats($this->gym->id)['summary']['new_members']);
+        $this->assertSame(1, $service->getExportableStats(
+            $this->gym->id,
+            Carbon::parse('2026-11-01')->startOfMonth(),
+            Carbon::parse('2026-11-01')->endOfMonth(),
+        )['summary']['new_members']);
+    }
 }
