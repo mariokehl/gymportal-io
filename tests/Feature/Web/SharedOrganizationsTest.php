@@ -95,4 +95,35 @@ class SharedOrganizationsTest extends TestCase
             'A trainer must not be offered management functions in the active organization.'
         );
     }
+
+    /**
+     * The sidebar shows the management pages based on current_gym.can_manage,
+     * so the flag must follow the role in the active organization and not the
+     * global role_id (invited users get the "member" role on sign-up).
+     */
+    #[Test]
+    public function current_gym_can_manage_ignores_the_global_role(): void
+    {
+        $memberRole = Role::factory()->create(['name' => 'Member', 'slug' => 'member']);
+        $ownerRole = Role::where('slug', 'owner')->first();
+
+        $gym = Gym::factory()->create(['owner_id' => User::factory()->create()->id]);
+
+        $invitedAdmin = User::factory()->create(['role_id' => $memberRole->id, 'current_gym_id' => $gym->id]);
+        GymUser::create(['gym_id' => $gym->id, 'user_id' => $invitedAdmin->id, 'role' => 'admin']);
+
+        $ownerElsewhere = User::factory()->create(['role_id' => $ownerRole->id]);
+        Gym::factory()->create(['owner_id' => $ownerElsewhere->id]);
+        $ownerElsewhere->update(['current_gym_id' => $gym->id]);
+        GymUser::create(['gym_id' => $gym->id, 'user_id' => $ownerElsewhere->id, 'role' => 'staff']);
+
+        $this->assertTrue(
+            $this->sharedUser($invitedAdmin->fresh())['current_gym']['can_manage'],
+            'An invited admin must get the management pages.'
+        );
+        $this->assertFalse(
+            $this->sharedUser($ownerElsewhere->fresh())['current_gym']['can_manage'],
+            'Owning another gym must not unlock management pages in this one.'
+        );
+    }
 }
