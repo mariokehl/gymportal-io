@@ -12,6 +12,8 @@ use Illuminate\Support\Carbon;
  *
  *   php artisan agent:token create --gym=my-gym --name="Assistant" \
  *       --purpose="Answers member questions" --abilities=read
+ *   php artisan agent:token create --gym=my-gym --name="Front desk" \
+ *       --purpose="Updates contact data" --abilities=read,members.write
  *   php artisan agent:token list --gym=my-gym
  *   php artisan agent:token revoke --id=3
  */
@@ -22,7 +24,7 @@ class AgentTokenCommand extends Command
         {--gym= : Gym id or slug}
         {--name= : Name of the client, e.g. "Assistant"}
         {--purpose= : What the client is for (required on create)}
-        {--abilities=read : "read", "all" or a comma separated list}
+        {--abilities=read : "read" or a comma separated list; write abilities must be named, e.g. read,members.write}
         {--expires= : Expiry date, e.g. 2027-01-31}
         {--id= : Client id (for revoke)}';
 
@@ -55,11 +57,21 @@ class AgentTokenCommand extends Command
             return self::FAILURE;
         }
 
-        $abilities = match ($this->option('abilities')) {
-            'read' => GymApiClient::READ_ABILITIES,
-            'all' => GymApiClient::ABILITIES,
-            default => array_values(array_filter(array_map('trim', explode(',', (string) $this->option('abilities'))))),
-        };
+        $requested = array_values(array_filter(array_map('trim', explode(',', (string) $this->option('abilities')))));
+
+        // "all" used to mean every read ability. Since write abilities exist it
+        // would grant them silently, so they have to be named one by one.
+        if (in_array('all', $requested, true)) {
+            $this->error('--abilities=all is not supported. Use "read" and name write abilities explicitly, e.g. --abilities=read,members.write');
+
+            return self::FAILURE;
+        }
+
+        $abilities = collect($requested)
+            ->flatMap(fn (string $ability) => $ability === 'read' ? GymApiClient::READ_ABILITIES : [$ability])
+            ->unique()
+            ->values()
+            ->all();
 
         try {
             [$client, $token] = GymApiClient::issue(
@@ -77,6 +89,12 @@ class AgentTokenCommand extends Command
 
         $this->info('Client #'.$client->id.' for gym "'.$gym->name.'" created.');
         $this->line('Abilities: '.implode(', ', $client->abilities));
+
+        $writes = array_values(array_diff($client->abilities, GymApiClient::READ_ABILITIES));
+
+        if ($writes !== []) {
+            $this->warn('This token can change data: '.implode(', ', $writes));
+        }
         $this->newLine();
         $this->warn('Token (shown once, store it now):');
         $this->line($token);

@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Events\ContractWithdrawn;
+use App\Exceptions\MembershipAlreadyCancelledException;
 use App\Exceptions\MembershipNotPausableException;
+use App\Exceptions\MembershipNotResumableException;
 use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Mail\WithdrawalConfirmationMail;
 use App\Models\Addon;
@@ -281,10 +283,7 @@ class MembershipService
 
             // Extend the contract end date by the pause duration
             if ($membership->end_date) {
-                $attributes['end_date'] = $this->extendEndDate(
-                    $membership,
-                    $this->pauseMonths($pauseStart, $pauseEnd),
-                );
+                $attributes['end_date'] = $this->endDateAfterPause($membership, $pauseStart, $pauseEnd);
             }
 
             $membership->update($attributes);
@@ -301,15 +300,101 @@ class MembershipService
     }
 
     /**
+     * The contract end date a pause would lead to, without storing anything,
+     * so a caller can show it before the pause is confirmed. Null for a
+     * membership without an end date.
+     */
+    public function endDateAfterPause(
+        Membership $membership,
+        Carbon|string $pauseStartDate,
+        Carbon|string $pauseEndDate,
+    ): ?Carbon {
+        if (! $membership->end_date) {
+            return null;
+        }
+
+        return $this->extendEndDate(
+            $membership,
+            $this->pauseMonths(
+                Carbon::parse($pauseStartDate)->startOfDay(),
+                Carbon::parse($pauseEndDate)->startOfDay(),
+            ),
+        );
+    }
+
+    /**
+     * Ordinary cancellation to the given date, as the member app and the
+     * Agent API make it: reason, time of receipt and a note are stored and the
+     * booked add-ons end together with the contract.
+     *
+     * The row is locked and checked again, so two concurrent requests (a
+     * double tap, a retried agent call) cannot both cancel it, overwrite the
+     * time of receipt and send the confirmation twice. Mail and event are up
+     * to the caller, after the commit.
+     *
+     * @param  string  $reason  Stored as cancellation_reason.
+     * @param  string  $note  Appended to the notes of the membership.
+     *
+     * @throws MembershipAlreadyCancelledException
+     */
+    public function cancelOrdinary(
+        Membership $membership,
+        Carbon|string $effectiveDate,
+        string $reason,
+        string $note,
+    ): Membership {
+        $effectiveAt = Carbon::parse($effectiveDate)->startOfDay();
+
+        return DB::transaction(function () use ($membership, $effectiveAt, $reason, $note): Membership {
+            Membership::whereKey($membership->getKey())->lockForUpdate()->first();
+            $membership->refresh();
+
+            if ($membership->cancellation_date) {
+                throw new MembershipAlreadyCancelledException('Diese Mitgliedschaft wurde bereits gekündigt.');
+            }
+
+            $membership->update([
+                'cancellation_date' => $effectiveAt->toDateString(),
+                'cancellation_reason' => $reason,
+                'cancellation_received_at' => now(),
+                'notes' => $this->appendNote($membership->notes, $note),
+            ]);
+
+            $this->cancelBookedAddons($membership, $effectiveAt);
+
+            Log::info('Membership cancelled', [
+                'member_id' => $membership->member_id,
+                'membership_id' => $membership->id,
+                'cancellation_date' => $effectiveAt->toDateString(),
+            ]);
+
+            return $membership;
+        });
+    }
+
+    /**
      * Resumes a paused membership as of today.
      *
      * The pause period is cleared, so a membership resumed early keeps the
      * months that were credited to its end date when the pause started.
-     * Eligibility is expected to have been checked by the caller.
+     * Callers check eligibility first to answer with a proper message; it is
+     * checked again here on the locked row, so two concurrent requests cannot
+     * both resume it.
+     *
+     * @throws MembershipNotResumableException
      */
     public function resume(Membership $membership): Membership
     {
         return DB::transaction(function () use ($membership): Membership {
+            Membership::whereKey($membership->getKey())->lockForUpdate()->first();
+            $membership->refresh();
+
+            $eligibility = $this->checkResumeEligibility($membership);
+
+            if (! $eligibility['eligible']) {
+                throw new MembershipNotResumableException($eligibility['reason']);
+            }
+
             $membership->update([
                 'status' => 'active',
                 'pause_start_date' => null,
