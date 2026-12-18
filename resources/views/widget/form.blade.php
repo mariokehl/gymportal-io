@@ -160,8 +160,8 @@
                 <div class="sepa-mandate-agreement">
                     <div class="sepa-mandate-info">
                         <h4>SEPA-Lastschriftmandat</h4>
-                        <p>Mit der Erteilung des SEPA-Lastschriftmandats ermächtigen Sie {{ $gymData['mandate_name'] }}@if(!empty($gymData['creditor_identifier'])), Gläubiger-ID {{ $gymData['creditor_identifier'] }},@endif fällige Beiträge von Ihrem angegebenen Konto mittels Lastschrift einzuziehen. Gleichzeitig weisen Sie Ihr Kreditinstitut an, die von {{ $gymData['mandate_name'] }} auf Ihr Konto gezogenen Lastschriften einzulösen.</p>
-                        <p class="highlight">Sie haben das Recht, innerhalb von acht Wochen, beginnend mit dem Belastungsdatum, die Erstattung des belasteten Betrages zu verlangen.</p>
+                        <p>{{ $gymData['mandate']['text'] }}</p>
+                        <p class="highlight">{{ $gymData['mandate']['refund_notice'] }}</p>
                     </div>
 
                     <div class="sepa-acknowledgment">
@@ -170,7 +170,7 @@
                                id="sepa_mandate_acknowledged"
                                value="1">
                         <label for="sepa_mandate_acknowledged">
-                            Ich erteile hiermit das SEPA-Lastschriftmandat und stimme dem Einzug der Mitgliedschaftsbeiträge per Lastschrift zu.<span class="mandatory">*</span>
+                            {{ $gymData['mandate']['acknowledgment'] }}<span class="mandatory">*</span>
                         </label>
                     </div>
                 </div>

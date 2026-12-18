@@ -61,6 +61,8 @@ Route::prefix('v1')->name('v1.')->group(function () {
         Route::get('/plans', [MembershipSignupController::class, 'plans'])->name('plans');
         Route::get('/payment-methods', [MembershipSignupController::class, 'paymentMethods'])->name('payment-methods');
         Route::get('/legal-documents', [MembershipSignupController::class, 'legalDocuments'])->name('legal-documents');
+        Route::get('/checkout-summary', [MembershipSignupController::class, 'checkoutSummary'])->name('checkout-summary');
+        Route::get('/form-settings', [MembershipSignupController::class, 'formSettings'])->name('form-settings');
         Route::post('/contracts', [MembershipSignupController::class, 'createContract'])
             ->middleware('widget.write')
             ->name('contracts.store');
