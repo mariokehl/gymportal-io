@@ -186,8 +186,10 @@ const canAccessPremiumFeatures = computed(() => {
          subscriptionStatus.value.subscription.is_active
 })
 
+// The role in the active organization, as the server checks it
+// (User::canManageGym). The global role_id does not cover invited admins.
 const isOwnerOrAdmin = computed(() => {
-  return user.value?.role_id === 1 || user.value?.role_id === 2
+  return user.value?.current_gym?.can_manage === true
 })
 
 const quickSearch = ref(null)

@@ -469,7 +469,7 @@ const inkassoCaseCount = ref(0)
 // Collection cases carry financial data and are limited to owners and admins
 // (see CollectionCasePolicy), so the tab is hidden for everybody else.
 const page = usePage()
-const canManageInkasso = computed(() => [1, 2].includes(page.props.auth?.user?.role_id))
+const canManageInkasso = computed(() => page.props.auth?.user?.current_gym?.can_manage === true)
 
 // Credit top-up: switch to the payments tab and open its modal in top-up mode.
 const handleTopup = () => {

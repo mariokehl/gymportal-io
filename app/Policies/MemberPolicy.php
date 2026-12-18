@@ -21,7 +21,7 @@ class MemberPolicy
      */
     public function viewStatistics(User $user): bool
     {
-        return $user->isOwner() || $user->isAdmin();
+        return $this->managesCurrentGym($user);
     }
 
     /**
@@ -30,7 +30,16 @@ class MemberPolicy
      */
     public function export(User $user): bool
     {
-        return $user->isOwner() || $user->isAdmin();
+        return $this->managesCurrentGym($user);
+    }
+
+    /**
+     * Owner or admin of the active gym. The global role_id is not used: invited
+     * admins carry the "member" role, and owning another gym grants nothing here.
+     */
+    private function managesCurrentGym(User $user): bool
+    {
+        return $user->currentGym !== null && $user->canManageGym($user->currentGym);
     }
 
     /**
