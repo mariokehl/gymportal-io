@@ -192,10 +192,9 @@ const props = defineProps({
     }
 })
 
-// Prüfe ob Benutzer Owner oder Admin ist (role_id 1 oder 2)
+// Owner or admin of the active gym, as the server checks it (User::canManageGym)
 const isOwnerOrAdmin = computed(() => {
-    const roleId = page.props.auth.user?.role_id
-    return roleId === 1 || roleId === 2
+    return page.props.auth.user?.current_gym?.can_manage === true
 })
 
 // Alle verfügbaren Tabs

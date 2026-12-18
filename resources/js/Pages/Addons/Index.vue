@@ -220,9 +220,9 @@ const props = defineProps({
   addons: Array
 })
 
+// Owner or admin of the active gym, as the server checks it (User::canManageGym)
 const isOwnerOrAdmin = computed(() => {
-  const user = page.props.auth.user
-  return user?.role_id === 1 || user?.role_id === 2
+  return page.props.auth.user?.current_gym?.can_manage === true
 })
 
 const showDeleteModal = ref(false)

@@ -98,7 +98,7 @@ class MollieWebhookController extends Controller
             // Status aktualisieren
             $oldStatus = $localPayment->status;
             $localPayment->update([
-                'status' => $molliePayment->status,
+                'status' => $mollieService->mapMollieStatus($molliePayment->status),
                 'mollie_status' => $molliePayment->status,
                 'paid_date' => $molliePayment->isPaid() ? now() : null,
                 'failed_at' => $molliePayment->isFailed() ? now() : null,
