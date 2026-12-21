@@ -13,7 +13,8 @@ use Illuminate\Support\Str;
  * docs.gymportal.io.
  *
  * Scramble is a dev dependency: the description is exported to
- * docs/api/specs/internal.json (`composer api-docs`) and committed, so API
+ * docs/api/specs/internal.json (`composer api-docs`, see
+ * ExportInternalApiDescription) and committed, so API
  * changes show up in the diff; CI checks that the file is current. The app
  * never serves it. Without the package (production installs use --no-dev)
  * this provider does nothing.
