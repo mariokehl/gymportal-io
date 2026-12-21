@@ -1,0 +1,659 @@
+openapi: 3.1.0
+info:
+  title: gymportal.io Sign-up API
+  version: 1.0.0
+  summary: Conclude memberships from your own server.
+  description: |
+    With the sign-up API, a gym (or its agency) builds its own sign-up flow and
+    concludes memberships from its own server. It is the technical base of
+    server-side widget integrations.
+
+    ## Getting started
+
+    1. In the gymportal.io backend, open *Online-Widget → REST API → API-Schlüssel*
+       and generate a secret key (`sk_live_…`). It is shown **once**; only its
+       SHA-256 hash is stored. If you lose it, generate a new one: the old key
+       stops working immediately.
+    2. Load the catalog: `GET /plans`, `GET /payment-methods`,
+       `GET /legal-documents` and `GET /form-settings`.
+    3. Show the customer the contract overview (`GET /checkout-summary`), the
+       legal texts and, for direct debit, the SEPA mandate text.
+    4. Conclude the contract with `POST /contracts`, using the secret key and an
+       `Idempotency-Key`.
+
+    ## Authentication
+
+    | Key | Header | Use |
+    | --- | --- | --- |
+    | Secret key | `Authorization: Bearer sk_live_…` (`X-Studio-ID` optional) | Server-to-server integrations, all endpoints |
+    | Public key | `X-API-Key: pk_live_…` plus `X-Studio-ID: <gym id>` | Reading the catalog only |
+
+    - **Never ship the secret key to a browser or an app.** A request with the
+      secret key **and** an `Origin` header is rejected with
+      `403 secret_key_in_browser`. Browsers always send `Origin`, so this catches
+      keys that leaked into a frontend.
+    - After 10 failed secret-key attempts, the client IP is blocked for
+      15 minutes (`429 too_many_failed_attempts`).
+    - With the public key, a sent `Origin` must be on the gym's list of allowed
+      domains.
+
+    ## Rate limit
+
+    100 requests per minute per gym. Above that, the API answers `429`.
+
+    ## Errors
+
+    Errors are JSON with `success: false` and either an `error` code or
+    `errors` per field (validation). The `message` texts are German and meant
+    for logs, not for your users; branch on `error` and the HTTP status.
+
+    ## Versioning
+
+    The version is part of the path (`/api/v1`). Within `v1`, fields are only
+    added, never removed or changed in meaning. Ignore fields you do not know.
+
+    The embedded JavaScript widget uses its own, unversioned routes under
+    `/api/widget`. They are not part of this API and reject the secret key with
+    `403 secret_key_not_accepted`.
+  contact:
+    name: gymportal.io
+    url: https://gymportal.io
+servers:
+  - url: https://my.gymportal.io/api/v1/signup
+    description: Production
+security:
+  - secretKey: []
+  - publicKey: []
+    studioId: []
+tags:
+  - name: Catalog
+    description: What a sign-up needs before the contract is concluded.
+  - name: Contracts
+    description: Concluding the membership.
+paths:
+  /plans:
+    get:
+      operationId: listPlans
+      tags: [Catalog]
+      summary: List sellable plans
+      description: |
+        Sellable plans in the order configured in the widget settings, each with
+        its active add-ons.
+
+        Add-ons with `mode: included` are part of the plan at no charge;
+        `optional` add-ons can be booked with `selected_addons`. The discount
+        options are `discount_segments` (price ladder per contract month),
+        `entry_price` and `discounted_contract_total`. Add-ons have no discount
+        of their own.
+      responses:
+        '200':
+          description: The plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, const: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Plan' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /payment-methods:
+    get:
+      operationId: listPaymentMethods
+      tags: [Catalog]
+      summary: List payment methods
+      description: |
+        Payment methods offered for online contracts, plus the creditor and the
+        SEPA mandate wording. Show `sepa_mandate.text` and
+        `sepa_mandate.refund_notice` before the customer confirms a direct
+        debit, and use `sepa_mandate.acknowledgment` as the label of the
+        confirmation.
+      responses:
+        '200':
+          description: The payment methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, sepa_mandate]
+                properties:
+                  success: { type: boolean, const: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaymentMethod' }
+                  sepa_mandate: { $ref: '#/components/schemas/SepaMandate' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /legal-documents:
+    get:
+      operationId: listLegalDocuments
+      tags: [Catalog]
+      summary: List legal documents
+      description: |
+        The legal texts a customer must see before concluding the contract,
+        with the version that is current right now. Send these versions back in
+        `legal_consents` of `POST /contracts`.
+
+        The gym maintains the versions in *Einstellungen → Rechtliche
+        Dokumente*. Without a label, the version is `auto-<time of the last
+        change, UTC>`. A text without a URL has `url` and `version` set to
+        `null`.
+      responses:
+        '200':
+          description: The legal documents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, const: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/LegalDocument' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /checkout-summary:
+    get:
+      operationId: getCheckoutSummary
+      tags: [Catalog]
+      summary: Get the contract overview
+      description: |
+        The contract overview for a sign-up today, as the checkout shows it.
+
+        The start is computed the way the membership is created: a fixed start
+        date still in the future wins; a gym whose contracts start on the first
+        of a month puts a free period up to the end of the month before it;
+        otherwise the contract starts today.
+      parameters:
+        - name: plan_id
+          in: query
+          required: true
+          schema: { type: integer }
+          example: 12
+        - name: selected_addons[]
+          in: query
+          description: Optional add-on ids. Ids that are not optional for the plan are ignored.
+          schema:
+            type: array
+            items: { type: integer }
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: The contract overview
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, const: true }
+                  data: { $ref: '#/components/schemas/CheckoutSummary' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: Missing or unknown plan, or a plan of another gym
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /form-settings:
+    get:
+      operationId: getFormSettings
+      tags: [Catalog]
+      summary: Get the sign-up form rules
+      description: |
+        Rules of the sign-up form that depend on the gym. `POST /contracts`
+        rejects a birth date outside `earliest` and `latest`, and a missing one
+        when `required` is true.
+      responses:
+        '200':
+          description: The form rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: { type: boolean, const: true }
+                  data:
+                    type: object
+                    required: [birth_date]
+                    properties:
+                      birth_date:
+                        type: object
+                        required: [required, min_age, earliest, latest]
+                        properties:
+                          required: { type: boolean }
+                          min_age: { type: integer, example: 18 }
+                          earliest: { type: string, format: date, example: '1926-12-18' }
+                          latest: { type: string, format: date, example: '2008-12-18' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /contracts:
+    post:
+      operationId: createContract
+      tags: [Contracts]
+      summary: Conclude a membership
+      description: |
+        Creates the member, the membership, the payment method and the consent
+        log of the confirmed legal texts. Secret key only.
+
+        For Mollie redirect methods, the response has `requires_payment: true`
+        and a `checkout_url`: send the customer there to complete the payment.
+
+        **Idempotency:** a completed request blocks its `Idempotency-Key` for
+        24 hours (`409 duplicate_request`). A request that failed (validation,
+        `email_already_registered`, 5xx) releases the key, so it can be
+        repeated with the same key.
+      security:
+        - secretKey: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A key you generate per sign-up, e.g. a UUID.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_.:\-]{8,255}$'
+          example: 3f1c2a9e-7b1d-4c55-9a51-0b9f0d6e2c11
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractRequest' }
+      responses:
+        '201':
+          description: Contract created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContractCreated' }
+        '400':
+          description: The `Idempotency-Key` header is missing or invalid (`idempotency_key_required`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: This `Idempotency-Key` was used in the last 24 hours or is still being processed (`duplicate_request`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: |
+            Validation failed (`errors` per field). With
+            `error: legal_version_outdated`, a confirmed version is not the
+            current one: load `/legal-documents` again and show the texts to
+            the customer. With `error: email_already_registered`, the e-mail
+            address already belongs to a member of this gym. A sign-up the gym's
+            rules reject has only an `error` message.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500':
+          description: 'The contract could not be created (`error_code: CREATION_FAILED`). The key is released; retry later.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, const: false }
+                  error_code: { type: string, const: CREATION_FAILED }
+                  message: { type: string }
+components:
+  securitySchemes:
+    secretKey:
+      type: http
+      scheme: bearer
+      description: 'Secret key `sk_live_…`, server-to-server only.'
+    publicKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 'Public key `pk_live_…`, for reading the catalog. Requires `X-Studio-ID`.'
+    studioId:
+      type: apiKey
+      in: header
+      name: X-Studio-ID
+      description: The gym id that belongs to the public key.
+  responses:
+    Unauthenticated:
+      description: 'Key missing or invalid (`invalid_secret_key`, `studio_id_mismatch`, …)'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: |
+        Not allowed: `secret_key_required` (public key on a write endpoint),
+        `secret_key_in_browser` (secret key with an `Origin` header), an origin
+        that is not allowed, or the gym's widget is disabled.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: 'Rate limit exceeded, or the IP is blocked after failed key attempts (`too_many_failed_attempts`)'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        success: { type: boolean, const: false }
+        error: { type: string, description: 'Error code, e.g. `secret_key_required`', example: secret_key_required }
+        message: { type: string, description: 'German text for logs' }
+    ValidationError:
+      type: object
+      required: [success]
+      properties:
+        success: { type: boolean, const: false }
+        error:
+          type: string
+          description: 'Set for `legal_version_outdated` and `email_already_registered`, or a message when the sign-up was rejected'
+          example: legal_version_outdated
+        errors:
+          type: object
+          description: Messages per field, as Laravel validation returns them
+          additionalProperties:
+            type: array
+            items: { type: string }
+          example:
+            plan_id: [Dieser Tarif ist nicht buchbar.]
+        field: { type: string, description: 'The field the error refers to (`email` for `email_already_registered`)' }
+        message: { type: string }
+    Money:
+      type: number
+      format: double
+      description: Amount in EUR
+    Plan:
+      type: object
+      required: [id, name, price, billing_cycle, currency, commitment_months, addons]
+      properties:
+        id: { type: integer, example: 12 }
+        name: { type: string, example: Premium }
+        description: { type: [string, 'null'] }
+        price: { type: string, description: 'Regular price per billing cycle, decimal string', example: '39.90' }
+        original_price: { type: [string, 'null'], description: 'Struck-through price, if any' }
+        billing_cycle: { type: string, example: monthly }
+        setup_fee: { type: [string, 'null'], description: 'Activation fee, decimal string', example: '19.00' }
+        membership_price:
+          type: object
+          description: Price breakdown over the minimum term
+          properties:
+            activation_fee: { $ref: '#/components/schemas/Money' }
+            regular_price: { $ref: '#/components/schemas/Money' }
+            billing_cycle: { type: string }
+            minimum_duration_months: { type: integer }
+            actual_duration_months: { type: integer }
+            recurring_costs:
+              type: object
+              properties:
+                type: { type: string }
+                unit_price: { $ref: '#/components/schemas/Money' }
+                number_of_payments: { type: integer }
+                total: { $ref: '#/components/schemas/Money' }
+            total_price: { $ref: '#/components/schemas/Money' }
+            average_monthly_price: { $ref: '#/components/schemas/Money' }
+            savings_vs_monthly: { $ref: '#/components/schemas/Money' }
+        currency: { type: string, example: EUR }
+        discount_segments:
+          type: array
+          description: Price ladder per contract month
+          items:
+            type: object
+            properties:
+              from: { type: integer, description: 'First contract month' }
+              to: { type: [integer, 'null'], description: 'Last contract month, `null` for open-ended' }
+              price: { $ref: '#/components/schemas/Money' }
+              original_price: { type: [number, 'null'] }
+              promo: { type: boolean }
+        entry_price:
+          type: object
+          properties:
+            price: { $ref: '#/components/schemas/Money' }
+            original_price: { type: [number, 'null'] }
+            has_discount: { type: boolean }
+            discount_percent: { type: [number, 'null'] }
+        discounted_contract_total: { $ref: '#/components/schemas/Money' }
+        commitment_months: { type: integer, example: 12 }
+        auto_renew_type: { type: [string, 'null'], example: monthly }
+        cancellation_period: { type: [integer, 'null'], example: 1 }
+        cancellation_period_unit: { type: [string, 'null'], example: months }
+        start_date_mode: { type: [string, 'null'], example: immediate }
+        fixed_start_date: { type: [string, 'null'], format: date }
+        gym_id: { type: integer }
+        addons:
+          type: array
+          items: { $ref: '#/components/schemas/Addon' }
+    Addon:
+      type: object
+      required: [name, price, mode]
+      properties:
+        id: { type: integer, example: 3 }
+        name: { type: string, example: Sauna }
+        description: { type: [string, 'null'] }
+        price: { $ref: '#/components/schemas/Money' }
+        mode: { type: string, enum: [included, optional] }
+        billing_type: { type: string, example: recurring }
+        is_recurring: { type: boolean }
+        price_display: { type: string, example: monthly }
+        shows_weekly_price: { type: boolean }
+        weekly_price: { $ref: '#/components/schemas/Money' }
+    PaymentMethod:
+      type: object
+      required: [key, name, type, requires_iban]
+      properties:
+        key: { type: string, description: 'Value for `payment_method` in `POST /contracts`', example: sepa_direct_debit }
+        name: { type: string, example: SEPA-Lastschrift }
+        description: { type: [string, 'null'] }
+        type: { type: string, enum: [standard, mollie] }
+        requires_iban: { type: boolean, description: 'If true, `iban`, `account_holder` and `sepa_mandate_acknowledged` are required' }
+        mollie_method_id: { type: [string, 'null'], example: null }
+    SepaMandate:
+      type: object
+      properties:
+        creditor_name: { type: string, example: Studio GmbH }
+        creditor_identifier: { type: [string, 'null'], example: DE98ZZZ09999999999 }
+        text: { type: string, description: 'Mandate wording' }
+        refund_notice: { type: string, description: 'Notice of the right to a refund' }
+        acknowledgment: { type: string, description: 'Label of the customer''s confirmation' }
+    LegalDocument:
+      type: object
+      required: [type, label, url, version]
+      properties:
+        type: { type: string, enum: [terms_and_conditions, cancellation_policy, privacy_policy] }
+        label: { type: string, example: Allgemeine Geschäftsbedingungen }
+        url: { type: [string, 'null'], format: uri }
+        version: { type: [string, 'null'], example: '2026-01' }
+        valid_from: { type: [string, 'null'], format: date }
+    CheckoutSummary:
+      type: object
+      properties:
+        plan_id: { type: integer, example: 12 }
+        contract_start: { type: string, format: date, example: '2027-01-01' }
+        free_period:
+          type: [object, 'null']
+          description: '`null` without a free period'
+          properties:
+            name: { type: string, example: Gratis-Testzeitraum }
+            start_date: { type: string, format: date }
+            end_date: { type: string, format: date }
+        commitment_months: { type: integer }
+        auto_renew_type: { type: [string, 'null'] }
+        cancellation_period: { type: [integer, 'null'] }
+        cancellation_period_unit: { type: [string, 'null'] }
+        cancellation_to_month_end: { type: boolean }
+        addons:
+          type: array
+          description: The included add-ons plus the selected optional ones
+          items: { $ref: '#/components/schemas/Addon' }
+        contract_total: { $ref: '#/components/schemas/Money', description: 'Contributions and activation fee over the initial term' }
+        addons_total: { $ref: '#/components/schemas/Money', description: 'Recurring add-ons for every month of the initial term, one-time add-ons once' }
+        total_over_term: { $ref: '#/components/schemas/Money', description: '`contract_total` plus `addons_total`' }
+    LegalConsent:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: [string, 'null']
+          maxLength: 50
+          description: 'The current version from `/legal-documents` (`null` if the text is not configured)'
+    ContractRequest:
+      type: object
+      required: [plan_id, first_name, last_name, email, phone, payment_method, legal_consents]
+      properties:
+        plan_id: { type: integer, description: 'A sellable plan of this gym' }
+        salutation: { type: [string, 'null'] }
+        first_name: { type: string, maxLength: 255 }
+        last_name: { type: string, maxLength: 255 }
+        email: { type: string, format: email, maxLength: 255, description: 'Valid, no disposable domain, not yet registered at this gym' }
+        phone: { type: string, maxLength: 20 }
+        birth_date:
+          type: [string, 'null']
+          format: date
+          description: 'Required and checked against the minimum age when `/form-settings` says so'
+        address: { type: [string, 'null'], maxLength: 255 }
+        address_addition: { type: [string, 'null'] }
+        postal_code: { type: [string, 'null'], maxLength: 20 }
+        city: { type: [string, 'null'], maxLength: 255 }
+        country: { type: [string, 'null'], description: 'ISO country code, default `DE`' }
+        voucher_code: { type: [string, 'null'] }
+        fitness_goals: { description: 'Free-form fitness goals' }
+        payment_method: { type: string, description: 'A `key` from `/payment-methods`' }
+        iban: { type: [string, 'null'], minLength: 15, maxLength: 34, description: 'Required when `requires_iban` is true' }
+        account_holder: { type: [string, 'null'], description: 'Required when `requires_iban` is true' }
+        sepa_mandate_acknowledged: { type: boolean, description: 'Must be `true` when `requires_iban` is true' }
+        selected_addons:
+          type: array
+          description: Optional add-on ids of this gym
+          items: { type: integer }
+        legal_consents:
+          type: object
+          required: [terms_and_conditions, cancellation_policy, privacy_policy]
+          properties:
+            terms_and_conditions:
+              allOf:
+                - $ref: '#/components/schemas/LegalConsent'
+                - type: object
+                  required: [accepted]
+                  properties:
+                    accepted: { type: boolean, const: true }
+            cancellation_policy:
+              allOf:
+                - $ref: '#/components/schemas/LegalConsent'
+                - type: object
+                  required: [acknowledged]
+                  properties:
+                    acknowledged: { type: boolean, const: true }
+            privacy_policy:
+              allOf:
+                - $ref: '#/components/schemas/LegalConsent'
+                - type: object
+                  required: [acknowledged]
+                  properties:
+                    acknowledged: { type: boolean, const: true }
+        customer_ip:
+          type: [string, 'null']
+          description: "The customer's IP for the consent log (otherwise your server's IP is logged)"
+        customer_user_agent:
+          type: [string, 'null']
+          maxLength: 1000
+          description: "The customer's browser user agent for the consent log"
+      example:
+        plan_id: 12
+        first_name: Erika
+        last_name: Mustermann
+        email: erika@example.com
+        phone: '+49 30 1234567'
+        birth_date: '1990-05-17'
+        payment_method: sepa_direct_debit
+        iban: DE89370400440532013000
+        account_holder: Erika Mustermann
+        sepa_mandate_acknowledged: true
+        selected_addons: [3]
+        legal_consents:
+          terms_and_conditions: { accepted: true, version: '2026-01' }
+          cancellation_policy: { acknowledged: true, version: '2026-01' }
+          privacy_policy: { acknowledged: true, version: '2026-01' }
+        customer_ip: 203.0.113.10
+        customer_user_agent: Mozilla/5.0
+    ContractCreated:
+      type: object
+      required: [success, requires_payment, member, membership, plan]
+      properties:
+        success: { type: boolean, const: true }
+        requires_payment:
+          type: boolean
+          description: 'True for Mollie redirect methods: send the customer to `checkout_url`'
+        session_id: { type: string }
+        checkout_url: { type: string, format: uri, description: 'Only when `requires_payment` is true' }
+        payment_id: { type: string, description: 'Only when `requires_payment` is true' }
+        payment_provider: { type: string, example: mollie }
+        member:
+          type: object
+          properties:
+            id: { type: integer }
+            member_number: { type: string }
+            first_name: { type: string }
+            last_name: { type: string }
+            email: { type: string }
+            status: { type: string }
+        membership:
+          type: object
+          properties:
+            id: { type: integer }
+            status: { type: string }
+            start_date: { type: string, format: date }
+            payment_method: { type: string }
+        plan:
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            price: { type: string }
+        payments:
+          type: object
+          description: The payments created for the contract
+          properties:
+            setup_payment: { type: [object, 'null'] }
+            initial_payment: { type: [object, 'null'] }
+            recurring_payments: { type: object }
+            summary:
+              type: object
+              properties:
+                total_count: { type: integer }
+                total_amount: { $ref: '#/components/schemas/Money' }
+                has_setup_fee: { type: boolean }
+                recurring_count: { type: integer }
+        next_steps:
+          type: object
+          description: What the customer has to do next, as German texts for display
+          properties:
+            title: { type: string }
+            description: { type: string }
+            action_required: { type: boolean }
+            deadline: { type: string }
+        sepa_mandate:
+          type: object
+          properties:
+            reference: { type: [string, 'null'] }
+            status: { type: [string, 'null'] }
+            acknowledged_online: { type: boolean }
+        free_period:
+          type: object
+          properties:
+            name: { type: string }
+            start_date: { type: string, format: date }
+            end_date: { type: string, format: date }
+            paid_membership_start: { type: string, format: date }
