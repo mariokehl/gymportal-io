@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "gymportal.io membership sign-up API (v1)",
-    "description": "REST API for concluding memberships online (`/api/v1/signup`), the technical base for server-side widget integrations. See `docs/widget-api/widget-rest-api.md`.\n\nSet `baseUrl`, `secretKey` and, for the public-key request, `publicKey` and `studioId` in the collection variables. Run the catalog folder first: it stores a plan, a payment method and the current legal text versions for the contract requests.\n\nNever use the secret key in a browser: requests with the secret key and an `Origin` header are rejected.",
+    "description": "REST API for concluding memberships online (`/api/v1/signup`), the technical base for server-side widget integrations. Reference: `docs/api/specs/signup.yaml` (docs.gymportal.io).\n\nSet `baseUrl`, `secretKey` and, for the public-key request, `publicKey` and `studioId` in the collection variables. Run the catalog folder first: it stores a plan, a payment method and the current legal text versions for the contract requests.\n\nNever use the secret key in a browser: requests with the secret key and an `Origin` header are rejected.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {

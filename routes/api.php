@@ -56,7 +56,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
     // Membership sign-up REST API, the technical base of server-side widget
     // integrations. Reading needs the public or the
     // secret key (Authorization: Bearer sk_live_…), concluding a contract the
-    // secret key. See docs/widget-api/widget-rest-api.md.
+    // secret key. Described in docs/api/specs/signup.yaml.
     Route::prefix('signup')->name('signup.')->middleware('widget')->group(static function (): void {
         Route::get('/plans', [MembershipSignupController::class, 'plans'])->name('plans');
         Route::get('/payment-methods', [MembershipSignupController::class, 'paymentMethods'])->name('payment-methods');
