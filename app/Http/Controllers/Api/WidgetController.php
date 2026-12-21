@@ -3,20 +3,19 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Widget\StoreWidgetContractRequest;
 use App\Models\Gym;
 use App\Models\MembershipPlan;
 use App\Models\Payment;
 use App\Models\WidgetAnalytics;
 use App\Models\WidgetRegistration;
-use App\Rules\MaxAge;
-use App\Services\MembershipPlanDiscountService;
+use App\Services\WidgetCatalogService;
 use App\Services\WidgetService;
-use App\Util\MembershipPriceCalculator;
 use Carbon\Carbon;
-use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Auth\AuthenticationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -24,65 +23,33 @@ use Illuminate\Support\Facades\Validator;
 class WidgetController extends Controller
 {
     public function __construct(
-        private WidgetService $widgetService
+        private WidgetService $widgetService,
+        private WidgetCatalogService $catalog,
     ) {}
 
     /**
-     * Tarif-Auswahl HTML zurückgeben
+     * Returns the rendered plan selection (step 1 of the embedded widget).
+     *
+     * Clears the widget session, because a new plan selection starts a new
+     * sign-up.
+     *
+     * @param  Request  $request  Widget request with the X-Widget-Session header
+     * @return JsonResponse The HTML and the number of plans
      */
     public function getPlansMarkup(Request $request)
     {
-        $gymId = $this->getGymIdFromRequest($request);
+        $gym = $this->gymFromRequest($request);
         $sessionId = $request->header('X-Widget-Session');
 
-        // Session-Daten cleanup bei neuem Plans-Aufruf
+        // A new plan selection starts over: clear the session data
         $this->cleanupWidgetSession($sessionId);
 
-        // Gym-Daten
-        $gym = Gym::findOrFail($gymId);
         $gymData = [
             'widget_settings' => $gym->widget_settings,
         ];
 
-        // Hole die konfigurierten Verträge aus den Widget-Einstellungen
         $selectedContractIds = $gym->widget_settings['contracts']['selected_ids'] ?? [];
-        $autoSort = $gym->widget_settings['contracts']['auto_sort'] ?? false;
-
-        // Query builder for the plans including their active add-ons (with pivot mode)
-        $plansQuery = MembershipPlan::where('gym_id', $gymId)
-            ->where('is_active', true)
-            ->sellable()
-            ->with([
-                'addons' => fn ($query) => $query->where('is_active', true),
-                'discountPhases',
-            ]);
-
-        // Wenn Verträge in den Einstellungen ausgewählt wurden
-        if (! empty($selectedContractIds)) {
-            // Nur die ausgewählten Verträge laden
-            $plansQuery->whereIn('id', $selectedContractIds);
-
-            if ($autoSort) {
-                // Automatische Sortierung nach Preis (aufsteigend)
-                $plans = $plansQuery
-                    ->orderBy('price', 'asc')
-                    ->get();
-            } else {
-                // Manuelle Sortierung: Behalte die Reihenfolge aus den Einstellungen
-                $plans = $plansQuery->get();
-
-                // Sortiere die Collection basierend auf der Reihenfolge in selected_ids
-                $plans = $plans->sortBy(function ($plan) use ($selectedContractIds) {
-                    return array_search($plan->id, $selectedContractIds);
-                })->values();
-            }
-        } else {
-            // Fallback: Wenn keine Verträge konfiguriert sind, zeige alle aktiven
-            $plans = $plansQuery
-                ->orderBy('sort_order')
-                ->orderBy('price', 'asc')
-                ->get();
-        }
+        $plans = $this->catalog->sellablePlans($gym);
 
         $html = view('widget.plans', compact('plans', 'gymData'))->render();
 
@@ -96,34 +63,29 @@ class WidgetController extends Controller
     }
 
     /**
-     * Persönliche Daten Formular HTML zurückgeben
+     * Returns the rendered form for personal and payment data (step 2).
+     *
+     * @param  Request  $request  Widget request; the plan comes from the session or the plan_id input
+     * @return JsonResponse The HTML, whether saved form data exists and the number of payment methods
      */
     public function getFormMarkup(Request $request)
     {
-        $gymId = $this->getGymIdFromRequest($request);
+        $gym = $this->gymFromRequest($request);
         $sessionId = $request->header('X-Widget-Session');
 
-        // Gym-Daten
-        $gym = Gym::findOrFail($gymId);
-
-        // Zahlungsmethoden aus dem Gym Model laden
-        $paymentMethods = $this->getAvailablePaymentMethods($gym);
-
-        // Append "via Mollie" to the creditor name in the SEPA mandate text
-        // when the Mollie direct debit method is offered.
-        $usesMollieDirectDebit = in_array('mollie_directdebit', array_column($paymentMethods, 'key'), true);
-        $mandateName = $usesMollieDirectDebit ? $gym->name.' via Mollie' : $gym->name;
+        $paymentMethods = $this->catalog->paymentMethods($gym);
 
         $gymData = [
             'id' => $gym->id,
             'name' => $gym->name,
-            'mandate_name' => $mandateName,
+            'mandate_name' => $this->catalog->mandateName($gym, $paymentMethods),
             'creditor_identifier' => $gym->creditor_identifier,
+            'mandate' => $this->catalog->mandateText($this->catalog->mandateName($gym, $paymentMethods), $gym->creditor_identifier),
             'widget_settings' => $gym->widget_settings,
             'payment_methods' => $paymentMethods,
         ];
 
-        // Gespeicherte Formulardaten abrufen
+        // Restore what the visitor already entered
         $savedFormData = $this->getWidgetSessionData($sessionId, 'form_data');
         $selectedPlan = $this->getWidgetSessionData($sessionId, 'selected_plan');
 
@@ -131,7 +93,7 @@ class WidgetController extends Controller
         $plan = null;
 
         if ($selectedPlan) {
-            $plan = MembershipPlan::where('gym_id', $gymId)
+            $plan = MembershipPlan::where('gym_id', $gym->id)
                 ->where('id', $selectedPlan)
                 ->sellable()
                 ->first();
@@ -148,57 +110,17 @@ class WidgetController extends Controller
     }
 
     /**
-     * Verfügbare Zahlungsmethoden für das Widget abrufen
-     */
-    private function getAvailablePaymentMethods(Gym $gym): array
-    {
-        $methods = [];
-
-        // Standard-Zahlungsmethoden (nur aktivierte, die ein Mandat erfordern)
-        $standardMethods = $gym->getEnabledStandardPaymentMethods();
-        foreach ($standardMethods as $method) {
-            if (empty($method['requires_mandate'])) {
-                continue;
-            }
-            $methods[] = [
-                'key' => $method['key'],
-                'name' => $method['name'],
-                'description' => $method['description'],
-                'type' => 'standard',
-                'icon' => $method['icon'],
-                'requires_mandate' => true,
-            ];
-        }
-
-        // Mollie-Zahlungsmethoden (nur die, die ein Mandat erfordern)
-        if ($gym->hasMollieConfigured()) {
-            $mollieMethods = $gym->getMolliePaymentMethods();
-            foreach ($mollieMethods as $method) {
-                if (empty($method['requires_mandate'])) {
-                    continue;
-                }
-                $methods[] = [
-                    'key' => $method['key'],
-                    'name' => $method['name'],
-                    'description' => $method['description'],
-                    'type' => 'mollie',
-                    'mollie_method_id' => $method['mollie_method_id'],
-                ];
-            }
-        }
-
-        return $methods;
-    }
-
-    /**
-     * Checkout/Bestätigung HTML zurückgeben
+     * Returns the rendered checkout summary (step 3) and its data.
+     *
+     * @param  Request  $request  Widget request with the X-Widget-Session header
+     * @return JsonResponse The HTML and checkout_data (plan, add-ons, member, gym)
      */
     public function getCheckoutMarkup(Request $request)
     {
-        $gymId = $this->getGymIdFromRequest($request);
+        $gym = $this->gymFromRequest($request);
         $sessionId = $request->header('X-Widget-Session');
 
-        // Aktuelle Session-Daten abrufen
+        // Current session data
         $formData = $this->getWidgetSessionData($sessionId, 'form_data') ?: [];
         $selectedPlan = $this->getWidgetSessionData($sessionId, 'selected_plan');
         $selectedAddonIds = $this->getWidgetSessionData($sessionId, 'selected_addons') ?: [];
@@ -206,7 +128,7 @@ class WidgetController extends Controller
         $planData = [];
         $addons = [];
         if ($selectedPlan) {
-            $plan = MembershipPlan::where('gym_id', $gymId)
+            $plan = MembershipPlan::where('gym_id', $gym->id)
                 ->where('id', $selectedPlan)
                 ->sellable()
                 ->with([
@@ -216,13 +138,11 @@ class WidgetController extends Controller
                 ->first();
 
             if ($plan) {
-                $planData = $this->preparePlanDataForSession($plan);
-                $addons = $this->resolveCheckoutAddons($plan, $selectedAddonIds);
+                $planData = $this->catalog->planData($plan) + ['selected_at' => now()->toISOString()];
+                $addons = $this->catalog->checkoutAddons($plan, $selectedAddonIds);
             }
         }
 
-        // Gym-Daten
-        $gym = Gym::find($gymId);
         $gymData = [
             'id' => $gym->id,
             'name' => $gym->name,
@@ -247,7 +167,12 @@ class WidgetController extends Controller
     }
 
     /**
-     * Formulardaten zwischenspeichern
+     * Stores the form data of the embedded widget in the session cache.
+     *
+     * Sensitive fields such as the IBAN are never cached.
+     *
+     * @param  Request  $request  Request with form_data, selected_plan and selected_addons
+     * @return JsonResponse The number of stored fields and the session id
      */
     public function saveFormData(Request $request)
     {
@@ -260,10 +185,10 @@ class WidgetController extends Controller
         $formData = $request->input('form_data', []);
         $selectedPlan = $request->input('selected_plan');
 
-        // Sensitive Daten nicht in Cache speichern
+        // Never cache sensitive data
         $sanitizedData = $this->sanitizeFormDataForStorage($formData);
 
-        // Session-Daten speichern (30 Minuten TTL)
+        // Store the session data (30 minutes TTL)
         $this->setWidgetSessionData($sessionId, 'form_data', $sanitizedData);
 
         if ($selectedPlan) {
@@ -281,92 +206,51 @@ class WidgetController extends Controller
     }
 
     /**
-     * Mitgliedschaft erstellen - erweitert um Mollie-Support
+     * Concludes a membership from the embedded widget: creates member,
+     * membership, payment method and the consent log of the legal texts.
+     * Mollie redirect methods return a checkout URL instead of completing the
+     * payment. Deduplicated by the X-Widget-Session header.
+     *
+     * The REST API counterpart is Api\V1\MembershipSignupController::createContract.
+     *
+     * @param  StoreWidgetContractRequest  $request  Validated contract data
+     * @return JsonResponse 200 with member, membership and next steps; 400, 422, 429 or 500 on errors
      */
-    public function createContract(Request $request)
+    public function createContract(StoreWidgetContractRequest $request)
     {
-        $gymId = $this->getGymIdFromRequest($request);
-        $sessionId = $request->header('X-Widget-Session');
+        $gym = $request->gym();
+        $sessionId = (string) $request->header('X-Widget-Session');
 
-        // Atomically acquire submission lock to prevent duplicate submissions
+        if ($sessionId === '') {
+            return response()->json([
+                'success' => false,
+                'error' => 'No session ID',
+            ], 400);
+        }
+
+        $lockKey = "widget_session:{$sessionId}:submission_lock";
+
         // Cache::add is atomic - only one request can acquire the lock
-        if (! $this->acquireSubmissionLock($sessionId)) {
+        if (! $this->acquireSubmissionLock($lockKey, now()->addMinutes(5))) {
             return response()->json([
                 'success' => false,
                 'error' => 'Duplicate submission detected',
             ], 429);
         }
 
-        // Determine whether the birth date is mandatory for this gym
-        $gym = Gym::find($gymId);
-
-        if (! $gym) {
-            $this->clearSubmissionLock($sessionId);
-
-            return response()->json([
-                'success' => false,
-                'error' => 'Gym not found',
-            ], 404);
-        }
-
-        $requireBirthDate = $gym->widget_settings['features']['require_birth_date'] ?? false;
-        $minAge = (int) ($gym->widget_settings['features']['min_age'] ?? 18);
-        $birthDateRules = $requireBirthDate
-            ? ['required', 'date', 'before_or_equal:'.now()->subYears($minAge)->format('Y-m-d'), new MaxAge]
-            : ['nullable', 'date', new MaxAge];
-
-        // Erweiterte Validierung
-        $validator = Validator::make($request->all(), [
-            'first_name' => 'required|string|max:255',
-            'last_name' => 'required|string|max:255',
-            'email' => 'required|email|indisposable|max:255',
-            'phone' => 'required|string|max:20',
-            'birth_date' => $birthDateRules,
-            'address' => 'nullable|string|max:255',
-            'city' => 'nullable|string|max:255',
-            'postal_code' => 'nullable|string|max:20',
-            'plan_id' => 'required|exists:membership_plans,id',
-            'payment_method' => 'required|string',
-            'iban' => 'required_if:payment_method,sepa_direct_debit|required_if:payment_method,mollie_directdebit|nullable|string|min:15|max:34',
-            'account_holder' => 'required_if:payment_method,sepa_direct_debit|required_if:payment_method,mollie_directdebit|nullable|string',
-            'sepa_mandate_acknowledged' => 'sometimes|boolean',
-            'selected_addons' => 'sometimes|array',
-            'selected_addons.*' => 'integer|exists:addons,id',
-        ]);
-
-        // Spezielle SEPA-Validierung
-        if ($request->payment_method === 'sepa_direct_debit' || $request->payment_method === 'mollie_directdebit') {
-            $validator->sometimes('sepa_mandate_acknowledged', 'required|accepted', function ($input) {
-                return in_array($input->payment_method, ['sepa_direct_debit', 'mollie_directdebit']);
-            });
-        }
-
-        if ($validator->fails()) {
-            $this->clearSubmissionLock($sessionId);
-
-            return response()->json([
-                'success' => false,
-                'errors' => $validator->errors(),
-            ], 422);
-        }
-
         try {
-            // Plan laden
-            $plan = MembershipPlan::where('gym_id', $gymId)
-                ->where('id', $request->plan_id)
-                ->where('is_active', true)
-                ->sellable()
-                ->firstOrFail();
+            $plan = $request->plan();
 
-            // Doppelte E-Mail-Registrierung prüfen
+            // Reject an e-mail address that is already registered at this gym
             $existingMember = $this->widgetService->validateEmail($gym, $request->email);
 
             if (! $existingMember['valid']) {
-                $this->clearSubmissionLock($sessionId);
+                $this->clearSubmissionLock($lockKey);
 
                 return response()->json([
                     'success' => false,
                     'error' => 'Diese E-Mail-Adresse ist bereits registriert.',
+                    'message' => 'Diese E-Mail-Adresse ist bereits registriert.',
                     'field' => 'email',
                 ], 422);
             }
@@ -378,55 +262,28 @@ class WidgetController extends Controller
                 'widget_session' => $sessionId,
             ]);
 
-            // Registrierungsdaten vorbereiten
-            $registrationData = [
-                'plan_id' => $plan->id,
-                'salutation' => $request->salutation,
-                'first_name' => $request->first_name,
-                'last_name' => $request->last_name,
-                'email' => $request->email,
-                'phone' => $request->phone,
-                'birth_date' => $request->birth_date,
-                'address' => $request->address,
-                'address_addition' => $request->address_addition,
-                'city' => $request->city,
-                'postal_code' => $request->postal_code,
-                'country' => $request->country ?? 'DE',
-                'voucher_code' => $request->voucher_code,
-                'fitness_goals' => $request->fitness_goals,
-                'payment_method' => $request->payment_method,
-                'selected_addons' => $request->input('selected_addons', []),
-                'widget_session' => $sessionId,
-            ];
+            $result = $this->widgetService->processRegistration($gym, $request->registrationData($plan, $sessionId));
 
-            // SEPA-spezifische Daten hinzufügen
-            if ($request->payment_method === 'sepa_direct_debit' || $request->payment_method === 'mollie_directdebit') {
-                $registrationData['iban'] = $request->iban;
-                $registrationData['account_holder'] = $request->account_holder;
-                $registrationData['sepa_mandate_acknowledged'] = $request->boolean('sepa_mandate_acknowledged');
-            }
-
-            $result = $this->widgetService->processRegistration($gym, $registrationData);
-
-            // Session-Daten cleanup nach erfolgreicher Registrierung (außer bei Mollie)
+            // Clear the session after a completed sign-up (not for Mollie, the payment is still open)
             if (! isset($result['requires_payment']) || ! $result['requires_payment']) {
                 $this->cleanupWidgetSession($sessionId);
             }
 
-            // Submission-Lock entfernen
-            $this->clearSubmissionLock($sessionId);
+            // Release the submission lock
+            $this->clearSubmissionLock($lockKey);
 
             return response()->json($result);
 
         } catch (\Exception $e) {
-            // Submission-Lock entfernen bei Fehler
-            $this->clearSubmissionLock($sessionId);
+            // Release the submission lock so the sign-up can be retried
+            $this->clearSubmissionLock($lockKey);
 
             logger()->error('Widget contract creation failed', [
-                'gym_id' => $gymId,
+                'gym_id' => $gym->id,
                 'session_id' => $sessionId,
+                'channel' => 'widget',
                 'error' => $e->getMessage(),
-                'request_data' => $request->except(['iban', 'password']),
+                'request_data' => $request->except(['iban', 'account_holder', 'password', 'birth_date']),
                 'payment_method' => $request->payment_method,
             ]);
 
@@ -439,7 +296,12 @@ class WidgetController extends Controller
     }
 
     /**
-     * Mollie Payment Return verarbeiten
+     * Handles the return from the Mollie checkout and renders the result page.
+     *
+     * @param  Request  $request  The redirect request from Mollie
+     * @param  int  $gymId  ID of the gym the payment belongs to
+     * @param  string  $widgetSession  Widget session of the sign-up
+     * @return Response The rendered result page
      */
     public function handleMollieReturn(Request $request, int $gymId, string $widgetSession)
     {
@@ -456,10 +318,10 @@ class WidgetController extends Controller
                 ], $gym);
             }
 
-            // Payment-Status von WidgetService verarbeiten lassen
+            // Let the WidgetService process the payment status
             $result = $this->widgetService->processMollieReturn($gym, $widgetSession, $paymentId);
 
-            // Analytics tracken
+            // Track analytics
             $this->widgetService->trackEvent($gym, 'mollie_return_processed', 'payment_return', [
                 'session_id' => $widgetSession,
                 'payment_id' => $paymentId,
@@ -467,7 +329,7 @@ class WidgetController extends Controller
                 'success' => $result['success'],
             ]);
 
-            // Session cleanup bei erfolgreichem Payment
+            // Clear the session once the payment succeeded
             if ($result['success'] && $result['status'] === 'paid') {
                 $this->cleanupWidgetSession($widgetSession);
             }
@@ -491,7 +353,11 @@ class WidgetController extends Controller
     }
 
     /**
-     * Mollie-Result-Page rendern
+     * Renders the result page shown after the Mollie checkout.
+     *
+     * @param  array<string, mixed>  $result  Result of the payment processing (success, status, message)
+     * @param  Gym|null  $gym  The gym, if it could be resolved
+     * @return Response The rendered HTML page
      */
     private function renderMollieResult(array $result, ?Gym $gym): Response
     {
@@ -507,12 +373,15 @@ class WidgetController extends Controller
     }
 
     /**
-     * Mollie Payment-Status abfragen (AJAX-Endpoint)
+     * Returns the status of a Mollie payment (polled by the embedded widget).
+     *
+     * @param  Request  $request  Request with payment_id and the X-Widget-Session header
+     * @return JsonResponse The processed payment status
      */
     public function checkMolliePaymentStatus(Request $request)
     {
         try {
-            $gymId = $this->getGymIdFromRequest($request);
+            $gym = $this->gymFromRequest($request);
             $widgetSession = $request->header('X-Widget-Session');
             $paymentId = $request->input('payment_id');
 
@@ -523,7 +392,6 @@ class WidgetController extends Controller
             $widgetRegistration = WidgetRegistration::where('form_data', 'like', '%"widget_session":"'.$widgetSession.'"%')->select('session_id')->latest()->first();
             $sessionId = $widgetRegistration->session_id ?? 'unknown';
 
-            $gym = Gym::findOrFail($gymId);
             $result = $this->widgetService->processMollieReturn($gym, $sessionId, $paymentId, sendNotifications: false);
 
             return response()->json($result);
@@ -543,114 +411,35 @@ class WidgetController extends Controller
     }
 
     /**
-     * Gym ID aus Request extrahieren
-     */
-    private function getGymIdFromRequest(Request $request)
-    {
-        $studioId = $request->header('X-Studio-ID');
-        $apiKey = $request->header('X-API-Key');
-
-        // Beide Header sind Pflicht
-        if (! $apiKey) {
-            throw new AuthenticationException('API Key ist erforderlich');
-        }
-
-        if (! $studioId) {
-            throw new AuthenticationException('Studio ID ist erforderlich');
-        }
-
-        // Gym über API Key finden
-        $gym = Gym::where('api_key', $apiKey)->first();
-
-        if (! $gym) {
-            throw new AuthorizationException('Ungültiger API Key');
-        }
-
-        // Studio ID muss zum API Key passen
-        if ($gym->id != $studioId) {
-            throw new AuthorizationException('Studio ID stimmt nicht mit API Key überein');
-        }
-
-        return $gym->id;
-    }
-
-    /**
-     * Bereitet Plan-Daten für die Session vor
-     */
-    private function preparePlanDataForSession(MembershipPlan $plan): array
-    {
-        $discountService = new MembershipPlanDiscountService;
-
-        return [
-            'id' => $plan->id,
-            'name' => $plan->name,
-            'description' => $plan->description,
-            'price' => $plan->price,
-            'original_price' => $plan->original_price,
-            'billing_cycle' => $plan->billing_cycle,
-            'setup_fee' => $plan->setup_fee,
-            'membership_price' => (new MembershipPriceCalculator)->calculateTotalPrice(
-                $plan->price,
-                $plan->billing_cycle,
-                $plan->commitment_months,
-                $plan->setup_fee
-            ),
-            'currency' => 'EUR',
-            'discount_segments' => $discountService->segmentsFor($plan),
-            'entry_price' => $discountService->entryPriceFor($plan),
-            'discounted_contract_total' => $discountService->contractTotalFor($plan),
-            'commitment_months' => $plan->commitment_months,
-            'auto_renew_type' => $plan->auto_renew_type,
-            'cancellation_period' => $plan->cancellation_period,
-            'cancellation_period_unit' => $plan->cancellation_period_unit,
-            'start_date_mode' => $plan->start_date_mode,
-            'fixed_start_date' => $plan->fixed_start_date?->format('Y-m-d'),
-            'gym_id' => $plan->gym_id,
-            'selected_at' => now()->toISOString(),
-        ];
-    }
-
-    /**
-     * Resolves the add-ons to display in the checkout summary for the chosen
-     * plan. Included add-ons are always shown (free); optional add-ons only when
-     * they were selected and are actually assigned to the plan as optional
-     * (server-side whitelist).
+     * The gym authenticated by WidgetAuthMiddleware (public key).
      *
-     * @param  array<int, int|string>  $selectedAddonIds
-     * @return array<int, array{name: string, price: float, mode: string}>
+     * @param  Request  $request  Request that passed WidgetAuthMiddleware
+     * @return Gym The authenticated gym
      */
-    private function resolveCheckoutAddons(MembershipPlan $plan, array $selectedAddonIds): array
+    private function gymFromRequest(Request $request): Gym
     {
-        $selectedAddonIds = array_map('intval', $selectedAddonIds);
-        $addons = [];
-
-        foreach ($plan->addons as $addon) {
-            $mode = $addon->pivot->mode;
-
-            if ($mode === 'optional' && ! in_array($addon->id, $selectedAddonIds, true)) {
-                continue;
-            }
-
-            $addons[] = [
-                'name' => $addon->name,
-                'price' => (float) $addon->price,
-                'mode' => $mode,
-                'billing_type' => $addon->billing_type,
-                'is_recurring' => $addon->isRecurring(),
-                'description' => $addon->description,
-                'shows_weekly_price' => $addon->showsWeeklyPrice(),
-                'weekly_price' => $addon->weekly_price,
-            ];
-        }
-
-        return $addons;
+        return $request->attributes->get('gym');
     }
 
     /**
-     * Session-Daten cleanup mit atomarem Lock.
-     * Stellt sicher, dass alle Session-Daten konsistent gelöscht werden.
+     * ID of the gym authenticated by WidgetAuthMiddleware.
+     *
+     * @param  Request  $request  Request that passed WidgetAuthMiddleware
+     * @return int The gym id
      */
-    private function cleanupWidgetSession(string $sessionId): bool
+    private function getGymIdFromRequest(Request $request): int
+    {
+        return $this->gymFromRequest($request)->id;
+    }
+
+    /**
+     * Clears all data of a widget session under an atomic lock, so that it
+     * is removed consistently.
+     *
+     * @param  string|null  $sessionId  Widget session id; nothing happens without one
+     * @return bool Whether the data was cleared
+     */
+    private function cleanupWidgetSession(?string $sessionId): bool
     {
         if (! $sessionId) {
             return false;
@@ -689,8 +478,13 @@ class WidgetController extends Controller
     }
 
     /**
-     * Widget Session-Daten setzen mit atomarem Lock.
-     * Verhindert Race Conditions bei gleichzeitigen Schreiboperationen.
+     * Stores a value of a widget session under an atomic lock, which prevents
+     * race conditions between concurrent writes.
+     *
+     * @param  string  $sessionId  Widget session id
+     * @param  string  $key  Name of the value, e.g. form_data
+     * @param  mixed  $value  Value to store (30 minutes TTL)
+     * @return bool Whether the lock was acquired and the value stored
      */
     private function setWidgetSessionData(string $sessionId, string $key, $value): bool
     {
@@ -717,16 +511,29 @@ class WidgetController extends Controller
     }
 
     /**
-     * Widget Session-Daten abrufen
+     * Reads a value of a widget session.
+     *
+     * @param  string|null  $sessionId  Widget session id; null without one
+     * @param  string  $key  Name of the value, e.g. form_data
+     * @return mixed The stored value or null
      */
-    private function getWidgetSessionData(string $sessionId, string $key)
+    private function getWidgetSessionData(?string $sessionId, string $key)
     {
+        if (! $sessionId) {
+            return null;
+        }
+
         return Cache::get("widget_session:{$sessionId}:{$key}");
     }
 
     /**
      * Atomically update widget session data using a callback.
      * Useful for read-modify-write operations.
+     *
+     * @param  string  $sessionId  Widget session id
+     * @param  string  $key  Name of the value
+     * @param  callable  $callback  Receives the current value and returns the new one
+     * @return bool Whether the lock was acquired and the value stored
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.41')]
     private function updateWidgetSessionData(string $sessionId, string $key, callable $callback): bool
@@ -758,35 +565,42 @@ class WidgetController extends Controller
      * Atomically acquire submission lock to prevent duplicate submissions.
      * Uses Cache::add() which only sets the value if the key doesn't exist (atomic operation).
      *
+     * @param  string  $lockKey  Cache key of the lock of the widget session
+     * @param  \DateTimeInterface  $ttl  When the lock expires
      * @return bool True if lock was acquired (no duplicate), false if already locked (duplicate)
      */
-    private function acquireSubmissionLock(string $sessionId): bool
+    private function acquireSubmissionLock(string $lockKey, \DateTimeInterface $ttl): bool
     {
         // Cache::add is atomic - returns true only if key didn't exist and was set
         return Cache::add(
-            "widget_session:{$sessionId}:submission_lock",
+            $lockKey,
             [
                 'locked_at' => now()->toISOString(),
                 'pid' => getmypid(),
             ],
-            now()->addMinutes(5)
+            $ttl
         );
     }
 
     /**
-     * Submission-Lock entfernen
+     * Releases a submission lock.
+     *
+     * @param  string  $lockKey  Cache key of the lock
      */
-    private function clearSubmissionLock(string $sessionId): void
+    private function clearSubmissionLock(string $lockKey): void
     {
-        Cache::forget("widget_session:{$sessionId}:submission_lock");
+        Cache::forget($lockKey);
     }
 
     /**
-     * Formulardaten für Speicherung bereinigen
+     * Reduces form data to the fields that may be cached.
+     *
+     * @param  array<string, mixed>  $data  Form data from the widget
+     * @return array<string, mixed> The non-empty allowed fields
      */
     private function sanitizeFormDataForStorage(array $data): array
     {
-        // Sensitive Daten nicht in Cache speichern
+        // Never cache sensitive data
         $allowedFields = [
             'first_name',
             'last_name',
@@ -812,13 +626,16 @@ class WidgetController extends Controller
     }
 
     /**
-     * Formulardaten für Anzeige bereinigen
+     * Prepares form data for display in the checkout; the IBAN is masked.
+     *
+     * @param  array<string, mixed>  $data  Form data from the session
+     * @return array<string, mixed> The fields to display
      */
     private function sanitizeFormDataForDisplay(array $data): array
     {
         $displayData = [];
 
-        // Standard-Felder
+        // Standard fields
         $fields = [
             'first_name', 'last_name', 'email', 'phone',
             'address', 'address_addition', 'city', 'postal_code',
@@ -831,7 +648,7 @@ class WidgetController extends Controller
             }
         }
 
-        // IBAN maskieren für Anzeige
+        // Mask the IBAN for display
         if (isset($data['iban'])) {
             $iban = $data['iban'];
             $displayData['iban'] = strlen($iban) > 8 ?
@@ -843,7 +660,10 @@ class WidgetController extends Controller
     }
 
     /**
-     * Analytics-Event tracken
+     * Records an analytics event of the embedded widget.
+     *
+     * @param  Request  $request  Request with event_type, step, data and session_id
+     * @return JsonResponse Always success, so that the widget keeps working when tracking fails
      */
     public function trackAnalytics(Request $request)
     {
@@ -856,7 +676,7 @@ class WidgetController extends Controller
             ], 400);
         }
 
-        // Validierung der Analytics-Daten
+        // Validate the analytics data
         $validator = Validator::make($request->all(), [
             'event_type' => 'required|string|max:50',
             'step' => 'nullable|string|max:50',
@@ -872,7 +692,7 @@ class WidgetController extends Controller
         }
 
         try {
-            // Analytics-Event erstellen
+            // Create the analytics event
             $analytics = WidgetAnalytics::create([
                 'gym_id' => $gymId,
                 'event_type' => $request->input('event_type'),
@@ -891,20 +711,24 @@ class WidgetController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            // Fehler loggen, aber nicht an Client weiterleiten
+            // Log the error, but do not pass it to the client
             logger()->error('Widget Analytics Error: '.$e->getMessage(), [
                 'gym_id' => $gymId,
                 'event_type' => $request->input('event_type'),
                 'ip' => $request->ip(),
             ]);
 
-            // Immer success=true zurückgeben, damit Widget weiter funktioniert
+            // Always return success=true so the widget keeps working
             return response()->json(['success' => true]);
         }
     }
 
     /**
-     * Analytics-Statistiken abrufen
+     * Returns analytics statistics of the widget.
+     *
+     * @param  Request  $request  Request authenticated by WidgetAuthMiddleware
+     * @param  int|null  $gymId  Gym id; defaults to the authenticated gym
+     * @return JsonResponse The statistics
      */
     #[\Deprecated(message: 'never called since it was introduced', since: 'v0.0.1')]
     public function getAnalyticsStats(Request $request, $gymId = null)
@@ -938,7 +762,7 @@ class WidgetController extends Controller
 
                 'popular_plans' => $this->getPopularPlans($gymId, $startDate),
 
-                // Mollie-spezifische Statistiken
+                // Mollie-specific statistics
                 'mollie_stats' => $this->getMollieStats($gymId, $startDate),
             ];
 
@@ -956,7 +780,11 @@ class WidgetController extends Controller
     }
 
     /**
-     * Conversion-Funnel berechnen
+     * Calculates the conversion funnel (unique sessions per step).
+     *
+     * @param  int  $gymId  Gym id
+     * @param  \DateTimeInterface|string  $startDate  Start of the period
+     * @return array<string, int> Number of sessions per funnel step
      */
     private function getConversionFunnel($gymId, $startDate)
     {
@@ -979,7 +807,11 @@ class WidgetController extends Controller
     }
 
     /**
-     * Beliebte Pläne ermitteln
+     * Determines the most often selected plans.
+     *
+     * @param  int  $gymId  Gym id
+     * @param  \DateTimeInterface|string  $startDate  Start of the period
+     * @return Collection<int, WidgetAnalytics> Up to 10 plans with their number of selections
      */
     private function getPopularPlans($gymId, $startDate)
     {
@@ -995,7 +827,11 @@ class WidgetController extends Controller
     }
 
     /**
-     * Mollie-spezifische Statistiken
+     * Mollie-specific statistics per payment method.
+     *
+     * @param  int  $gymId  Gym id
+     * @param  \DateTimeInterface|string  $startDate  Start of the period
+     * @return array<string, mixed> Statistics per payment method
      */
     private function getMollieStats($gymId, $startDate)
     {
@@ -1011,7 +847,7 @@ class WidgetController extends Controller
             ->groupBy('method', 'status')
             ->get();
 
-        // Payment-Method-Performance
+        // Performance per payment method
         $methodStats = $molliePayments->groupBy('method')->map(function ($payments, $method) {
             $total = $payments->sum('count');
             $paid = $payments->where('status', 'paid')->sum('count');

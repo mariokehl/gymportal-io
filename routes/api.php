@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\ScannerController;
+use App\Http\Controllers\Api\V1\MembershipSignupController;
 use App\Http\Controllers\Api\V1\MollieSetupController;
 use App\Http\Controllers\Api\V1\Public\BeInWebhookController;
 use App\Http\Controllers\Api\V1\Public\MollieWebhookController;
@@ -51,6 +52,21 @@ Route::prefix('v1')->name('v1.')->group(function () {
 
     // Agent API: automations acting for one gym, authenticated by a token per gym
     Route::prefix('agent')->name('agent.')->group(base_path('routes/agent.php'));
+
+    // Membership sign-up REST API, the technical base of server-side widget
+    // integrations. Reading needs the public or the
+    // secret key (Authorization: Bearer sk_live_…), concluding a contract the
+    // secret key. Described in docs/api/specs/signup.yaml.
+    Route::prefix('signup')->name('signup.')->middleware('widget')->group(static function (): void {
+        Route::get('/plans', [MembershipSignupController::class, 'plans'])->name('plans');
+        Route::get('/payment-methods', [MembershipSignupController::class, 'paymentMethods'])->name('payment-methods');
+        Route::get('/legal-documents', [MembershipSignupController::class, 'legalDocuments'])->name('legal-documents');
+        Route::get('/checkout-summary', [MembershipSignupController::class, 'checkoutSummary'])->name('checkout-summary');
+        Route::get('/form-settings', [MembershipSignupController::class, 'formSettings'])->name('form-settings');
+        Route::post('/contracts', [MembershipSignupController::class, 'createContract'])
+            ->middleware('widget.write')
+            ->name('contracts.store');
+    });
 });
 
 /*
@@ -95,7 +111,7 @@ Route::group(['prefix' => 'pwa'], function () {
             Route::delete('contract', [MemberController::class, 'cancelContract']);
             Route::get('qr-code', [MemberController::class, 'generateQrCode']);
 
-            // Vertragswiderruf gemäß § 356a BGB
+            // Contract withdrawal under § 356a BGB
             Route::post('contract/withdraw', [MemberController::class, 'withdrawContract']);
         });
     });
@@ -133,7 +149,9 @@ Route::prefix('scanner')->group(function () {
 /*
 | Widget API Routes
 */
-Route::group(['prefix' => 'widget', 'middleware' => ['widget']], function () {
+// Embedded widget only (public key, X-API-Key; origin checked against the
+// allowed domains). Server integrations use the REST API under /api/v1/signup.
+Route::group(['prefix' => 'widget', 'middleware' => ['widget.embed']], function () {
     Route::get('/markup/plans', [WidgetController::class, 'getPlansMarkup']);
     Route::get('/markup/form', [WidgetController::class, 'getFormMarkup']);
     Route::get('/markup/checkout', [WidgetController::class, 'getCheckoutMarkup']);

@@ -49,38 +49,54 @@
         <Loader2 v-if="loading" class="h-3.5 w-3.5 animate-spin text-ink-muted" aria-hidden="true" />
       </div>
 
-      <ul :id="listId" role="listbox" aria-label="Mitglieder" class="max-h-[60vh] overflow-y-auto">
-        <li
-          v-for="(member, index) in rows"
-          :id="optionId(index)"
-          :key="member.id"
-          role="option"
-          :aria-selected="index === activeIndex"
-          class="flex items-center gap-3 px-4 py-2 cursor-pointer"
-          :class="index === activeIndex ? 'bg-brand-subtle' : 'bg-surface'"
-          @mousedown.prevent
-          @mouseenter="activeIndex = index"
-          @click="select(member)"
+      <div :id="listId" ref="list" role="listbox" aria-label="Mitglieder" class="max-h-[60vh] overflow-y-auto" @mousedown.prevent>
+        <div
+          v-for="(group, groupIndex) in groups"
+          :key="group.key"
+          :role="group.title ? 'group' : 'presentation'"
+          :aria-labelledby="group.title ? groupId(groupIndex) : undefined"
         >
-          <div class="w-8 h-8 flex-none rounded-full bg-brand text-white text-xs font-medium flex items-center justify-center">
-            {{ initials(member.name) }}
+          <div
+            v-if="group.title"
+            :id="groupId(groupIndex)"
+            role="presentation"
+            class="px-4 pt-3 pb-1 text-xs font-medium uppercase tracking-wide text-ink-muted truncate"
+            :title="group.title"
+          >{{ group.title }}</div>
+          <div v-if="group.rows.length === 0" role="presentation" class="px-4 py-2 text-sm text-ink-muted">
+            Keine Treffer an diesem Standort
           </div>
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium text-ink truncate">{{ member.name }}</div>
-            <div class="text-xs text-ink-muted truncate">
-              {{ [member.member_number, member.email].filter(Boolean).join(' · ') }}
+          <div
+            v-for="{ member, index } in group.rows"
+            :id="optionId(index)"
+            :key="member.id"
+            role="option"
+            :aria-selected="index === activeIndex"
+            class="flex items-center gap-3 px-4 py-2 cursor-pointer"
+            :class="index === activeIndex ? 'bg-brand-subtle' : 'bg-surface'"
+            @mousemove="activeIndex = index"
+            @click="select(rows[index])"
+          >
+            <div class="w-8 h-8 flex-none rounded-full bg-brand text-white text-xs font-medium flex items-center justify-center">
+              {{ initials(member.name) }}
             </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-medium text-ink truncate">{{ member.name }}</div>
+              <div class="text-xs text-ink-muted truncate">
+                {{ [member.member_number, member.email].filter(Boolean).join(' · ') }}
+              </div>
+            </div>
+            <span
+              v-if="hasQuery"
+              class="flex-none text-xs font-medium px-2 py-0.5 rounded-full"
+              :class="getStatusBadgeClass(member.status)"
+            >{{ getStatusText(member.status) }}</span>
+            <span v-else-if="member.viewedAt" class="flex-none text-xs text-ink-muted whitespace-nowrap">
+              {{ formatViewedAt(member.viewedAt) }}
+            </span>
           </div>
-          <span
-            v-if="hasQuery"
-            class="flex-none text-xs font-medium px-2 py-0.5 rounded-full"
-            :class="getStatusBadgeClass(member.status)"
-          >{{ getStatusText(member.status) }}</span>
-          <span v-else-if="member.viewedAt" class="flex-none text-xs text-ink-muted whitespace-nowrap">
-            {{ formatViewedAt(member.viewedAt) }}
-          </span>
-        </li>
-      </ul>
+        </div>
+      </div>
 
       <div v-if="!loading && rows.length === 0" class="px-4 py-4 text-sm text-ink-muted">
         {{ hasQuery
@@ -90,7 +106,7 @@
 
       <div class="hidden lg:flex mt-1 px-4 pt-2 pb-0.5 border-t border-line-subtle gap-3 text-xs text-ink-muted">
         <span>↑↓ auswählen</span>
-        <span>↵ öffnen</span>
+        <span>{{ rows[activeIndex]?.switchToGymId ? '↵ wechseln und öffnen' : '↵ öffnen' }}</span>
         <span>Esc schließen</span>
       </div>
     </div>
@@ -98,24 +114,30 @@
 </template>
 
 <script setup>
-import { ref, computed, onBeforeUnmount, useId } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { ref, computed, nextTick, onBeforeUnmount, useId } from 'vue'
+import { router, usePage } from '@inertiajs/vue3'
 import axios from 'axios'
 import { Search, X, Loader2 } from '@lucide/vue'
 import { getStatusBadgeClass, getStatusText } from '@/utils/memberStatus'
 import { formatViewedAt } from '@/utils/memberSearchHistory'
+import { buildSearchGroups, flattenGroups } from '@/utils/memberSearchGroups'
 import { useMemberSearchHistory } from '@/composables/useMemberSearchHistory'
+import { useToast } from '@/composables/useToast'
 
 const DEBOUNCE_MS = 200
 
+const page = usePage()
+const toast = useToast()
 const history = useMemberSearchHistory()
 
 const listId = `member-search-${useId()}`
 const input = ref(null)
+const list = ref(null)
 const query = ref('')
 const open = ref(false)
 const loading = ref(false)
-const results = ref([])
+const switching = ref(false)
+const results = ref(null)
 const recent = ref([])
 const activeIndex = ref(0)
 
@@ -123,9 +145,15 @@ let debounceTimer = null
 let abortController = null
 
 const hasQuery = computed(() => query.value.trim() !== '')
-const rows = computed(() => (hasQuery.value ? results.value : recent.value))
+const hasMultipleGyms = computed(() => (page.props.auth?.user?.all_gyms?.length ?? 0) > 1)
+const groups = computed(() => (hasQuery.value
+  ? buildSearchGroups(results.value, { showTitles: hasMultipleGyms.value })
+  : buildSearchGroups({ members: recent.value })))
+// Keyboard navigation runs over all groups as one list.
+const rows = computed(() => flattenGroups(groups.value))
 
 const optionId = index => `${listId}-option-${index}`
+const groupId = index => `${listId}-group-${index}`
 
 function initials(name) {
   return (name || '')
@@ -137,22 +165,30 @@ function initials(name) {
     .toUpperCase()
 }
 
-async function fetchMembers(params) {
+function cancelRequest() {
   abortController?.abort()
-  abortController = new AbortController()
+  abortController = null
+  loading.value = false
+}
+
+async function fetchMembers(params) {
+  cancelRequest()
+  const controller = new AbortController()
+  abortController = controller
   loading.value = true
 
   try {
     const { data } = await axios.get(route('members.quick-search'), {
       params,
-      signal: abortController.signal,
+      signal: controller.signal,
     })
-    return data.members ?? []
+    return data
   } catch (error) {
     if (axios.isCancel(error)) throw error
-    return []
+    return {}
   } finally {
-    loading.value = false
+    // A superseded request must not end the loading state of its successor.
+    if (abortController === controller) loading.value = false
   }
 }
 
@@ -164,7 +200,7 @@ async function loadRecent() {
   }
 
   try {
-    const members = await fetchMembers({ ids: entries.map(entry => entry.id) })
+    const { members = [] } = await fetchMembers({ ids: entries.map(entry => entry.id) })
     const viewedAt = new Map(entries.map(entry => [entry.id, entry.viewedAt]))
     recent.value = members.map(member => ({ ...member, viewedAt: viewedAt.get(member.id) }))
   } catch {
@@ -199,10 +235,11 @@ function onInput() {
   open.value = true
   activeIndex.value = 0
   clearTimeout(debounceTimer)
+  // Drop the running request right away, so Enter never opens a stale match.
+  cancelRequest()
 
   if (!hasQuery.value) {
-    abortController?.abort()
-    results.value = []
+    results.value = null
     loadRecent()
     return
   }
@@ -217,27 +254,62 @@ function clear() {
   input.value?.focus()
 }
 
-function select(member) {
-  history.remember(member.id)
+function select({ member, switchToGymId }) {
+  if (switching.value) return
+
   query.value = ''
-  results.value = []
+  results.value = null
   close()
   input.value?.blur()
+
+  if (switchToGymId) {
+    openInOtherGym(member, switchToGymId)
+    return
+  }
+
+  history.remember(member.id)
   router.visit(route('members.show', member.id))
+}
+
+// Profiles only open inside their own gym, so switch first. The history is per
+// gym and gets its entry from AppShell once the profile has loaded.
+function openInOtherGym(member, gymId) {
+  switching.value = true
+
+  router.post(route('user.switch-organization'), {
+    gym_id: gymId,
+    target: 'member',
+    target_id: member.id,
+  }, {
+    preserveState: false,
+    onError: () => {
+      toast.error('Organisation konnte nicht gewechselt werden', 'Bitte versuchen Sie es erneut.')
+    },
+    onFinish: () => {
+      switching.value = false
+    },
+  })
+}
+
+function setActive(index) {
+  activeIndex.value = index
+  nextTick(() => {
+    list.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  })
 }
 
 function onKeydown(event) {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     if (!open.value) openDropdown()
-    activeIndex.value = Math.min(activeIndex.value + 1, Math.max(rows.value.length - 1, 0))
+    setActive(Math.min(activeIndex.value + 1, Math.max(rows.value.length - 1, 0)))
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    activeIndex.value = Math.max(activeIndex.value - 1, 0)
+    setActive(Math.max(activeIndex.value - 1, 0))
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    const member = rows.value[activeIndex.value]
-    if (open.value && member && !loading.value) select(member)
+    const row = rows.value[activeIndex.value]
+    if (open.value && row && !loading.value) select(row)
   } else if (event.key === 'Escape') {
     query.value = ''
     close()

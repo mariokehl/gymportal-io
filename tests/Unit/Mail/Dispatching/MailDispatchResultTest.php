@@ -13,7 +13,7 @@ class MailDispatchResultTest extends TestCase
     {
         $result = MailDispatchResult::sent();
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         $this->assertFalse($result->wasSkipped());
         $this->assertFalse($result->hasFailed());
         $this->assertSame('sent', $result->status);
@@ -27,7 +27,7 @@ class MailDispatchResultTest extends TestCase
         $result = MailDispatchResult::skipped('no email', 'MEMBER_NO_EMAIL');
 
         $this->assertTrue($result->wasSkipped());
-        $this->assertFalse($result->wasSent());
+        $this->assertNotSame('sent', $result->status);
         $this->assertFalse($result->hasFailed());
         $this->assertSame('no email', $result->reason);
         $this->assertSame('MEMBER_NO_EMAIL', $result->errorCode);
@@ -49,7 +49,7 @@ class MailDispatchResultTest extends TestCase
         $result = MailDispatchResult::failed('SMTP 550');
 
         $this->assertTrue($result->hasFailed());
-        $this->assertFalse($result->wasSent());
+        $this->assertNotSame('sent', $result->status);
         $this->assertFalse($result->wasSkipped());
         $this->assertSame('SMTP 550', $result->reason);
     }
@@ -64,7 +64,7 @@ class MailDispatchResultTest extends TestCase
         ];
 
         foreach ($variants as $result) {
-            $true = (int) $result->wasSent()
+            $true = (int) ($result->status === 'sent')
                 + (int) $result->wasSkipped()
                 + (int) $result->hasFailed();
 

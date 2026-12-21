@@ -11,7 +11,8 @@ info:
     10); beyond that a write answers 429 write_limit_reached or
     daily_contract_limit_reached with retry_after, and the gym staff is notified.
 servers:
-  - url: /api/v1/agent
+  - url: https://my.gymportal.io/api/v1/agent
+    description: Production
 security:
   - bearer: []
 components:
@@ -31,22 +32,51 @@ components:
         error:
           type: object
           properties:
-            code: { type: string }
+            code: { type: string, example: missing_ability }
             message: { type: string }
+            required_ability: { type: string, description: 'Only for missing_ability' }
   responses:
-    Ok: { description: "success=true, payload under data" }
-    Unauthenticated: { description: "Token missing, unknown, revoked or expired", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-    Forbidden: { description: The token lacks the ability (error.required_ability) }
+    Ok: { description: 'success=true, payload under data' }
+    Unauthenticated:
+      description: 'Token missing, unknown, revoked or expired (unauthenticated). After repeated failures the IP is blocked for a while.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: 'The token lacks the ability (missing_ability, with error.required_ability), or the gym has no active trial or subscription (gym_without_access)'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NoAccess:
+      description: 'The gym has no active trial or subscription (gym_without_access)'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     NotFound: { description: No such member in this gym }
 paths:
   /health:
-    get: { summary: Gym and abilities of the token, plus until when the gym has access (access.trial_ends_at, access.subscription_ends_at), responses: { '200': { $ref: '#/components/responses/Ok' }, '401': { $ref: '#/components/responses/Unauthenticated' } } }
+    get:
+      operationId: getHealth
+      summary: 'Gym and abilities of the token, plus until when the gym has access (access.trial_ends_at, access.subscription_ends_at)'
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/NoAccess' }
   /plans:
-    get: { summary: "Active plans with promotional phases (discount_phases) and add-ons", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: listPlans
+      summary: 'Active plans with promotional phases (discount_phases) and add-ons'
+      x-ability: plans.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /settings:
-    get: { summary: "Payment methods the gym accepts and links to its legal texts (no provider credentials)", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getSettings
+      summary: 'Payment methods the gym accepts and links to its legal texts (no provider credentials)'
+      x-ability: plans.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /members:
     get:
+      operationId: listMembers
       summary: Search members
       x-ability: members.read
       parameters:
@@ -54,137 +84,117 @@ paths:
         - { name: status, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer } }
         - { name: per_page, in: query, schema: { type: integer, maximum: 100 } }
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /members/lookup:
     get:
-      summary: Find exactly one member (match = unique, none, ambiguous)
+      operationId: lookupMember
+      summary: 'Find exactly one member (match = unique, none, ambiguous)'
       x-ability: members.read
       parameters:
         - { name: email, in: query, schema: { type: string } }
         - { name: member_number, in: query, schema: { type: string } }
         - { name: phone, in: query, schema: { type: string } }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: No search criterion } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: No search criterion }
   /members/{memberId}:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: Master data, x-ability: members.read, responses: { '200': { $ref: '#/components/responses/Ok' }, '404': { $ref: '#/components/responses/NotFound' } } }
-    patch:
-      summary: Change contact data
-      x-ability: members.write
-      requestBody:
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: '#/components/schemas/Confirm'
-                - type: object
-                  properties:
-                    phone: { type: string, minLength: 1, maxLength: 20, description: "Digits with optional +, spaces, brackets, slashes, dots, dashes" }
-                    address: { type: string, minLength: 1, maxLength: 255 }
-                    address_addition: { type: string, minLength: 1, maxLength: 255 }
-                    postal_code: { type: string, description: "5 digits for DE, 4 for AT and CH" }
-                    city: { type: string, minLength: 1, maxLength: 100 }
-                    country: { type: string, enum: [DE, AT, CH] }
-                    emergency_contact_name: { type: string, minLength: 1, maxLength: 255 }
-                    emergency_contact_phone: { type: string, minLength: 1, maxLength: 20 }
-                    clear: { type: array, items: { type: string, enum: [phone, address_addition, emergency_contact_name, emergency_contact_phone] }, description: "Fields to empty. A given value never empties a field; address, postal code, city and country cannot be emptied." }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: "Nothing to change, invalid, or email sent (email_change_not_supported: the email is the login of the member app)" } }
-  /members/{memberId}/notes:
-    parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    post:
-      summary: Add a note to the member
-      x-ability: members.write
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: false
-          description: "Optional, 1 to 255 characters. A repeated confirm with the same key within 24 hours returns the first result (header Idempotent-Replayed: true) instead of appending the note again."
-          schema: { type: string, maxLength: 255 }
-      requestBody:
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: '#/components/schemas/Confirm'
-                - type: object
-                  required: [text]
-                  properties:
-                    text: { type: string, maxLength: 1000 }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "idempotency_key_in_use: a request with this key is still running" } }
+    get:
+      operationId: getMember
+      summary: Master data
+      x-ability: members.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/contract:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: "Contract with cancellation date, notice period, pause, withdrawal", x-ability: contracts.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
-  /members/{memberId}/contract/cancellation:
-    parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    post:
-      summary: "Regular cancellation at the next possible date; the member always gets the confirmation mail"
-      x-ability: contracts.write
-      requestBody:
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: '#/components/schemas/Confirm'
-                - type: object
-                  properties:
-                    reason: { type: string, enum: [move, financial, health, dissatisfied, no_time, other] }
-                    note: { type: string }
-                    expected_effective_date: { type: string, format: date, description: "Required with confirm=true: effective_date from the preview" }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "Already cancelled, or effective_date_changed: the date is no longer the one from the preview" }, '422': { description: "No contract that can be cancelled, or expected_effective_date missing" } }
-  /members/{memberId}/contract/pause:
-    parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    post:
-      summary: "Pause the contract; the member always gets a confirmation mail"
-      x-ability: contracts.write
-      requestBody:
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: '#/components/schemas/Confirm'
-                - type: object
-                  required: [start_date, end_date]
-                  properties:
-                    start_date: { type: string, format: date }
-                    end_date: { type: string, format: date, description: "At most pause_max_months (default 3) after start_date" }
-                    reason: { type: string }
-                    expected_end_date: { type: string, format: date, description: "Required with confirm=true when the contract has an end date: contract_end_date.to from the preview" }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '409': { description: "pause_already_scheduled, cancellation_pending, end_date_changed (the contract end after the pause is no longer the one from the preview) or not_pausable (a concurrent request paused it first)" }, '422': { description: "Cannot be paused, pause_too_long, expected_end_date_required, or invalid date" } }
-  /members/{memberId}/contract/resume:
-    parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    post:
-      summary: End the pause
-      x-ability: contracts.write
-      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/Confirm' } } } }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: Not paused } }
+    get:
+      operationId: getMemberContract
+      summary: 'Contract with cancellation date, notice period, pause, withdrawal'
+      x-ability: contracts.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/access:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: "Access: should it work by the scanner rules (blockers), and the last denied scan with the reason the portal stored", x-ability: access.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getMemberAccess
+      summary: 'Access: should it work by the scanner rules (blockers), and the last denied scan with the reason the portal stored'
+      x-ability: access.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/access-attempts:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     get:
+      operationId: listMemberAccessAttempts
       summary: "Scans and station check-ins, granted or denied, with the portal's own denial reason (also those at other locations of the organisation)"
       x-ability: access.read
       parameters:
         - { name: result, in: query, schema: { type: string, enum: [all, denied, granted], default: all } }
         - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 200 } }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: Unknown value for result } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: Unknown value for result }
   /members/{memberId}/check-ins:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: Recent visits, x-ability: access.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: listMemberCheckIns
+      summary: Recent visits
+      x-ability: access.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/payments:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: Payments with the sum of the failed ones, x-ability: payments.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: listMemberPayments
+      summary: Payments with the sum of the failed ones
+      x-ability: payments.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /occupancy:
     get:
+      operationId: getOccupancy
       summary: Visits by weekday and hour
       x-ability: stats.read
       parameters: [ { name: days, in: query, schema: { type: integer, default: 56 } } ]
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /stats:
-    get: { summary: "Key figures of the gym (revenue only with payments.read)", x-ability: stats.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getStats
+      summary: 'Key figures of the gym (revenue only with payments.read)'
+      x-ability: stats.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /insights/monthly:
     get:
-      summary: "Counts per month: joins, cancellations, leavers, members, churn rate; list fees only with payments.read. No person in the answer"
+      operationId: getMonthlyInsights
+      summary: 'Counts per month: joins, cancellations, leavers, members, churn rate; list fees only with payments.read. No person in the answer'
       description: >-
         The member is the unit: a change of plan is neither a join nor a leave, free trial plans do not count.
         Pending contracts (widget sign-ups not yet activated, presale) count only once active and are listed
@@ -194,12 +204,19 @@ paths:
         a measure of contract volume, not revenue.
       x-ability: stats.read
       parameters: [ { name: months, in: query, schema: { type: integer, default: 12, maximum: 120 } } ]
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /insights/inactive-members:
     get:
+      operationId: listInactiveMembers
       summary: Members with a running contract and no visit for N days
       x-ability: stats.read
       parameters:
         - { name: days, in: query, schema: { type: integer, default: 30 } }
         - { name: limit, in: query, schema: { type: integer, default: 50 } }
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }

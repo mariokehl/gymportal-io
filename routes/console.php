@@ -125,19 +125,19 @@ Schedule::call(function () {
 // FRAUD PREVENTION / BLOCKLIST CLEANUP
 // ===================================
 
-// Abgelaufene Sperren aufräumen (DSGVO) + temporär gesperrte Mitglieder reaktivieren
+// Clean up expired blocks (GDPR) and reactivate temporarily blocked members
 Schedule::call(function () {
     $expireDays = (int) config('fraud.blocklist_expire_days', 1095);
 
-    // Abgelaufene Einträge löschen (DSGVO: nach konfigurierten Tagen)
+    // Delete expired entries (GDPR: after the configured number of days)
     $deleted = MemberBlocklist::where('blocked_until', '<', now()->subDays(30))->delete();
 
-    // Alte Einträge nach Ablaufzeit löschen
+    // Delete old entries once they have expired
     $purged = MemberBlocklist::where('created_at', '<', now()->subDays($expireDays))->delete();
 
-    // Mitglieder reaktivieren, deren temporäre Sperre abgelaufen ist
+    // Reactivate members whose temporary block has expired
     MemberBlocklist::where('blocked_until', '<', now())
-        ->where('blocked_until', '>', now()->subDay()) // Nur kürzlich abgelaufen
+        ->where('blocked_until', '>', now()->subDay()) // Only recently expired
         ->whereNotNull('original_member_id')
         ->with('member')
         ->each(function ($entry) {

@@ -25,6 +25,7 @@
         "tightenco/ziggy": "^2.5"
     },
     "require-dev": {
+        "dedoc/scramble": "^0.13.55",
         "fakerphp/faker": "^1.23",
         "laravel/pail": "^1.2.2",
         "laravel/pint": "^1.13",
@@ -73,6 +74,9 @@
         "test": [
             "@php artisan config:clear --ansi",
             "@php artisan test"
+        ],
+        "api-docs": [
+            "@php artisan api-docs:export"
         ]
     },
     "extra": {

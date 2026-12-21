@@ -18,6 +18,9 @@ class GymRemovalService
         'creditor_identifier',
         'api_key',
         'api_key_generated_at',
+        'widget_secret_key_hash',
+        'widget_secret_key_last4',
+        'widget_secret_key_generated_at',
         'mollie_config',
         'scanner_secret_key',
         'checkin_station_token',
@@ -30,6 +33,9 @@ class GymRemovalService
     /**
      * Remove a gym together with all of its data and move the owner to
      * another owned gym (or none, if this was the last one).
+     *
+     * @param  User  $owner  The owner removing the gym
+     * @param  Gym  $gym  The gym to remove
      */
     public function remove(User $owner, Gym $gym): void
     {
@@ -51,7 +57,7 @@ class GymRemovalService
 
             // The gym row is only soft-deleted, so wipe credentials and bank data.
             // The Mollie webhook is kept on purpose, other gyms may still use it
-            $gym->update(array_fill_keys(self::SENSITIVE_ATTRIBUTES, null));
+            $gym->forceFill(array_fill_keys(self::SENSITIVE_ATTRIBUTES, null))->save();
 
             $gym->delete();
         });

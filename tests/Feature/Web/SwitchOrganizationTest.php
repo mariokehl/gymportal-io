@@ -122,7 +122,7 @@ class SwitchOrganizationTest extends TestCase
     {
         $owner = User::factory()->create();
         $berlin = Gym::factory()->create(['owner_id' => $owner->id]);
-        $hamburg = Gym::factory()->create(['owner_id' => $owner->id]);
+        $hamburg = Gym::factory()->create(['owner_id' => $owner->id, 'display_name' => 'Hamburg Mitte']);
         $owner->update(['current_gym_id' => $berlin->id]);
 
         $member = Member::factory()->create(['gym_id' => $hamburg->id]);
@@ -133,7 +133,8 @@ class SwitchOrganizationTest extends TestCase
                 'target' => 'member',
                 'target_id' => $member->id,
             ])
-            ->assertRedirect(route('members.show', $member->id));
+            ->assertRedirect(route('members.show', $member->id))
+            ->assertSessionHas('info', 'Sie arbeiten jetzt in der Organisation „Hamburg Mitte“.');
 
         $this->assertSame($hamburg->id, $owner->fresh()->current_gym_id);
     }
@@ -208,7 +209,8 @@ class SwitchOrganizationTest extends TestCase
                 'target' => null,
                 'target_id' => null,
             ])
-            ->assertRedirect(route('dashboard'));
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionMissing('info');
     }
 
     /*

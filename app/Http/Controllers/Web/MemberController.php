@@ -27,6 +27,8 @@ use App\Services\StaffCheckInService;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
@@ -35,6 +37,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Inertia\Response;
 
 class MemberController extends Controller
 {
@@ -48,6 +51,12 @@ class MemberController extends Controller
 
     /**
      * Display the filterable listing of the members.
+     *
+     * @param  MemberIndexRequest  $request  Filter, sorting and pagination of the listing
+     * @param  MemberListService  $memberList  Builds the paginated member list
+     * @param  MemberFilterFields  $filterFields  Describes the filterable fields
+     * @param  SavedFilterService  $savedFilters  Loads the user's saved filters
+     * @return Response
      */
     public function index(MemberIndexRequest $request, MemberListService $memberList, MemberFilterFields $filterFields, SavedFilterService $savedFilters)
     {
@@ -82,6 +91,8 @@ class MemberController extends Controller
 
     /**
      * Show the form for creating a new member.
+     *
+     * @return Response
      */
     public function create()
     {
@@ -111,6 +122,9 @@ class MemberController extends Controller
 
     /**
      * Store a newly created member in storage.
+     *
+     * @param  Request  $request  Member data, plan, payment method and guest flag
+     * @return RedirectResponse
      */
     public function store(Request $request)
     {
@@ -123,10 +137,10 @@ class MemberController extends Controller
         $gym = $user->currentGym;
         $enabledPaymentMethods = array_column($gym->getEnabledPaymentMethods(), 'key');
 
-        // Prüfen ob als Gast angelegt werden soll
+        // Check whether the member is created as a guest
         $createAsGuest = $request->boolean('create_as_guest');
 
-        // Basis-Validierungsregeln (für alle Mitglieder)
+        // Base validation rules (for all members)
         $rules = [
             'salutation' => ['nullable', Rule::in(['Herr', 'Frau', 'Divers'])],
             'first_name' => ['required', 'string', 'max:255'],
@@ -160,7 +174,7 @@ class MemberController extends Controller
             'create_as_guest' => ['nullable', 'boolean'],
         ];
 
-        // Zusätzliche Validierungsregeln für reguläre Mitglieder (nicht Gäste)
+        // Additional validation rules for regular members (not guests)
         if (! $createAsGuest) {
             $rules['joined_date'] = ['required', 'date'];
             $rules['allow_past_start_date'] = ['nullable', 'boolean'];
@@ -176,7 +190,7 @@ class MemberController extends Controller
                     ->where('is_free_trial_plan', 0),
             ];
         } else {
-            // Optionale Felder für Gäste
+            // Optional fields for guests
             $rules['joined_date'] = ['nullable', 'date'];
         }
 
@@ -206,7 +220,7 @@ class MemberController extends Controller
         $memberData['gym_id'] = $user->current_gym_id;
         $memberData['user_id'] = $user->id;
 
-        // Gastzugang: Mitglied direkt als aktiv mit guest_access anlegen
+        // Guest access: create the member as active with guest_access right away
         if ($createAsGuest) {
             $memberData['status'] = 'active';
             $memberData['guest_access'] = true;
@@ -214,7 +228,7 @@ class MemberController extends Controller
             $memberData['guest_access_granted_by'] = $user->id;
             $memberData['joined_date'] = $validated['joined_date'] ?? now()->toDateString();
         } else {
-            // Member status für reguläre Mitglieder
+            // Member status for regular members
             $memberData['status'] = 'pending';
         }
 
@@ -229,7 +243,7 @@ class MemberController extends Controller
                 )
             );
 
-            // Für Gäste: Keine Mitgliedschaft und keine Zahlungsmethode anlegen
+            // Guests get neither a membership nor a payment method
             if (! $createAsGuest) {
                 // Get membership plan to calculate end date
                 $membershipPlan = MembershipPlan::where('id', $validated['membership_plan_id'])
@@ -256,12 +270,12 @@ class MemberController extends Controller
                 $paymentMethodData = [
                     'member_id' => $newMember->id,
                     'type' => $request->payment_method,
-                    'is_default' => true, // Setze als Standard-Zahlungsmethode
+                    'is_default' => true, // Set as default payment method
                 ];
 
                 // Check if this payment method requires a mandate
                 if (PaymentMethod::typeRequiresMandate($request->payment_method, $gym->getPaymentMethodForKey($request->payment_method))) {
-                    $paymentMethodData['status'] = 'pending'; // bis Zahlungsdaten vollständig hinterlegt (z.B. SEPA-Mandat)
+                    $paymentMethodData['status'] = 'pending'; // until the payment details are complete (e.g. SEPA mandate)
                     $paymentMethodData['requires_mandate'] = true;
                     $paymentMethodData['sepa_mandate_status'] = 'pending';
                     $paymentMethodData['sepa_mandate_acknowledged'] = false;
@@ -284,7 +298,7 @@ class MemberController extends Controller
 
             DB::commit();
 
-            // Vertrag wird erst bei Aktivierung der Mitgliedschaft generiert (MembershipActivated Event)
+            // The contract is generated only when the membership is activated (MembershipActivated event)
 
         } catch (Exception $e) {
             DB::rollBack();
@@ -310,6 +324,9 @@ class MemberController extends Controller
 
     /**
      * Display the specified member.
+     *
+     * @param  Member  $member  The member to display
+     * @return Response
      */
     public function show(Member $member)
     {
@@ -339,10 +356,10 @@ class MemberController extends Controller
             'devices',
             // Access history of the "Zugänge" tab. service_name is an accessor
             // and has to be appended explicitly to reach the frontend.
-            // Zugangsversuche UND Verwaltungsaktionen (QR invalidiert,
-            // Konfiguration geändert, ...). Sortiert wird nach created_at:
-            // accessed_at setzen nur die Zugangsversuche, die übrigen
-            // Aktionen wären mit NULL sonst ans Ende gerutscht.
+            // Access attempts AND management actions (QR invalidated,
+            // configuration changed, ...). Sorted by created_at: only access
+            // attempts set accessed_at, so the other actions would otherwise
+            // have ended up last with NULL.
             'accessLogs' => function ($query) {
                 // Only the newest page; the tab lazy-loads the rest via
                 // members.access.logs.
@@ -362,7 +379,7 @@ class MemberController extends Controller
             $member->append(['credit_balance', 'credit_balance_cents', 'credit_balance_formatted']);
         }
 
-        // Zugangshistorie für das Frontend aufbereiten.
+        // Prepare the access history for the frontend.
         $totalAccessLogs = MemberAccessLog::where('member_id', $member->id)->count();
 
         // Only the newest check-ins are loaded, so the tab badge needs the full
@@ -373,7 +390,7 @@ class MemberController extends Controller
             $member->accessLogs->map(fn ($log) => $log->toHistoryEntry())
         );
 
-        // Transformiere die Status History für das Frontend
+        // Transform the status history for the frontend
         $member->setRelation('status_history',
             $member->statusHistory->map(function ($history) {
                 return [
@@ -446,7 +463,7 @@ class MemberController extends Controller
             ->orderBy('name')
             ->get();
 
-        // Fraud-Check laden falls vorhanden (für Warnbanner)
+        // Load the fraud check, if any (for the warning banner)
         $fraudCheck = FraudCheck::where('member_id', $member->id)
             ->where('action', 'flagged')
             ->with('blocklistEntry:id,reason,notes')
@@ -480,6 +497,10 @@ class MemberController extends Controller
 
     /**
      * Update the specified member in storage.
+     *
+     * @param  Request  $request  The changed member data
+     * @param  Member  $member  The member to update
+     * @return RedirectResponse
      */
     public function update(Request $request, Member $member)
     {
@@ -528,6 +549,10 @@ class MemberController extends Controller
 
     /**
      * Update member status with validation
+     *
+     * @param  Request  $request  The new status and an optional reason
+     * @param  Member  $member  The member whose status changes
+     * @return RedirectResponse|JsonResponse
      */
     public function updateStatus(Request $request, Member $member)
     {
@@ -536,13 +561,13 @@ class MemberController extends Controller
         $validated = $request->validate([
             'status' => ['required', Rule::in(['active', 'inactive', 'paused', 'overdue', 'pending', 'extern'])],
             'reason' => ['nullable', 'string', 'max:500'],
-            'previous_status' => ['nullable', 'string'], // Für Frontend-Validierung
+            'previous_status' => ['nullable', 'string'], // For frontend validation
         ]);
 
         $newStatus = $validated['status'];
         $currentStatus = $member->status;
 
-        // Nutze die Model-Methode für Validierung
+        // Use the model method for validation
         $blockReason = $member->getStatusChangeBlockReason($newStatus);
 
         if ($blockReason) {
@@ -551,7 +576,7 @@ class MemberController extends Controller
             ]);
         }
 
-        // Zusätzliche Prüfung für gleichen Status
+        // Additional check for an unchanged status
         if ($currentStatus === $newStatus) {
             return back()->withErrors([
                 'status' => 'Status ist bereits '.$member->status_text,
@@ -561,11 +586,11 @@ class MemberController extends Controller
         try {
             DB::beginTransaction();
 
-            // Status ändern
+            // Change the status
             $member->status = $newStatus;
             $member->save();
 
-            // Status History aufzeichnen
+            // Record the status history
             MemberStatusHistory::recordChange(
                 $member,
                 $currentStatus,
@@ -578,7 +603,7 @@ class MemberController extends Controller
                 ]
             );
 
-            // Zusätzliche Aktionen basierend auf Statusänderung
+            // Additional actions depending on the status change
             $memberStatusService = app(MemberStatusService::class);
             $memberStatusService->handleStatusChangeActions($member, $currentStatus, $newStatus, Auth::user());
 
@@ -602,8 +627,11 @@ class MemberController extends Controller
     }
 
     /**
-     * Prüft ob eine Mitgliedsnummer bereits für dieses Gym existiert
-     * Ignoriert gelöschte Mitglieder (soft deleted)
+     * Check whether a member number already exists in the current gym.
+     * Soft-deleted members are ignored.
+     *
+     * @param  Request  $request  member_number and, in edit mode, member_id
+     * @return JsonResponse
      */
     public function checkMemberNumber(Request $request)
     {
@@ -625,7 +653,7 @@ class MemberController extends Controller
                 'member_number.max' => 'Mitgliedsnummer ist zu lang (maximal 50 Zeichen)',
             ]);
 
-            // Aktuelles Gym des Benutzers ermitteln
+            // Determine the user's current gym
             $gym = auth()->user()->currentGym ?? auth()->user()->ownedGyms()->first();
 
             if (! $gym) {
@@ -637,7 +665,7 @@ class MemberController extends Controller
             $memberNumber = trim($request->member_number);
             $memberId = $request->member_id;
 
-            // Prüfen ob Mitgliedsnummer bereits existiert (nur aktive, nicht-gelöschte Mitglieder)
+            // Check whether the member number already exists (non-deleted members only)
             // Exclude the current member if member_id is provided (for edit mode)
             $query = $gym->members()
                 ->where('member_number', $memberNumber);
@@ -657,7 +685,7 @@ class MemberController extends Controller
                 ], 200);
             }
 
-            // Keine Mitglieder mit dieser Nummer gefunden - Nummer ist verfügbar
+            // No member with this number found - the number is available
             return response()->json([
                 'exists' => false,
                 'message' => 'Mitgliedsnummer ist verfügbar',
@@ -687,8 +715,11 @@ class MemberController extends Controller
     }
 
     /**
-     * Prüft ob eine E-Mail-Adresse bereits für dieses Gym existiert
-     * Ignoriert gelöschte Mitglieder (soft deleted)
+     * Check whether an email address already exists in the current gym.
+     * Soft-deleted members are ignored.
+     *
+     * @param  Request  $request  email and, in edit mode, member_id
+     * @return JsonResponse
      */
     public function checkEmail(Request $request)
     {
@@ -696,7 +727,7 @@ class MemberController extends Controller
             $request->validate([
                 'email' => [
                     'required',
-                    'email:rfc,dns', // Strengere E-Mail-Validierung
+                    'email:rfc,dns', // Stricter email validation
                     'indisposable',
                     'max:255',
                 ],
@@ -706,7 +737,7 @@ class MemberController extends Controller
                 'email.max' => 'E-Mail-Adresse ist zu lang (maximal 255 Zeichen)',
             ]);
 
-            // Aktuelles Gym des Benutzers ermitteln
+            // Determine the user's current gym
             $gym = auth()->user()->currentGym ?? auth()->user()->ownedGyms()->first();
 
             if (! $gym) {
@@ -717,9 +748,9 @@ class MemberController extends Controller
 
             $email = trim(strtolower($request->email));
 
-            // Prüfen ob E-Mail bereits existiert (nur aktive, nicht-gelöschte Mitglieder)
+            // Check whether the email already exists (non-deleted members only)
             $existingMember = $gym->members()
-                // withTrashed() ENTFERNT - gelöschte Mitglieder werden ignoriert
+                // No withTrashed(): deleted members are ignored
                 ->whereRaw('LOWER(email) = ?', [$email])
                 ->first();
 
@@ -743,7 +774,7 @@ class MemberController extends Controller
                 ], 200);
             }
 
-            // Keine aktiven Mitglieder mit dieser E-Mail gefunden - E-Mail ist verfügbar
+            // No member with this email found - the email is available
             return response()->json([
                 'exists' => false,
                 'message' => 'E-Mail-Adresse ist verfügbar',
@@ -774,12 +805,16 @@ class MemberController extends Controller
 
     /**
      * Enhanced destroy method with validation
+     *
+     * @param  Member  $member  The member to delete
+     * @param  NfcTagService  $nfcTags  Releases the member's NFC tags
+     * @return RedirectResponse
      */
     public function destroy(Member $member, NfcTagService $nfcTags)
     {
         $this->authorize('delete', $member);
 
-        // Prüfe ob Mitglied gelöscht werden kann
+        // Check whether the member can be deleted
         if (! $member->canBeDeleted()) {
             $blockReason = $member->getDeleteBlockReason();
 
@@ -836,6 +871,9 @@ class MemberController extends Controller
 
     /**
      * Send welcome email to member
+     *
+     * @param  Member  $member  The recipient of the welcome email
+     * @return RedirectResponse
      */
     public function sendWelcome(Member $member)
     {
@@ -865,6 +903,9 @@ class MemberController extends Controller
 
     /**
      * Toggle age verification for a member
+     *
+     * @param  Member  $member  The member whose age verification is toggled
+     * @return RedirectResponse
      */
     public function toggleAgeVerification(Member $member)
     {
@@ -883,6 +924,9 @@ class MemberController extends Controller
 
     /**
      * Toggle guest access for a member
+     *
+     * @param  Member  $member  The member whose guest access is toggled
+     * @return RedirectResponse
      */
     public function toggleGuestAccess(Member $member)
     {
@@ -908,6 +952,10 @@ class MemberController extends Controller
      * members acting at once cannot both open a check-in.
      *
      * Access rules are not evaluated here — see StaffCheckInService for why.
+     *
+     * @param  Member  $member  The member to check in or out
+     * @param  StaffCheckInService  $checkinService  Opens or closes the visit
+     * @return RedirectResponse
      */
     public function toggleCheckin(Member $member, StaffCheckInService $checkinService)
     {
@@ -930,6 +978,9 @@ class MemberController extends Controller
     /**
      * One page of the member's check-in history, for the "Weitere laden" button
      * of the check-ins tab.
+     *
+     * @param  Member  $member  The member whose check-ins are listed
+     * @return JsonResponse
      */
     public function checkIns(Member $member)
     {
@@ -953,6 +1004,9 @@ class MemberController extends Controller
 
     /**
      * Search for members (used for legal guardian selection)
+     *
+     * @param  Request  $request  search term and an optional exclude_id
+     * @return JsonResponse
      */
     public function search(Request $request)
     {
@@ -989,6 +1043,10 @@ class MemberController extends Controller
 
     /**
      * Store a new membership for an existing member
+     *
+     * @param  Request  $request  Plan, start date and optional billing anchor date
+     * @param  Member  $member  The member receiving the membership
+     * @return RedirectResponse
      */
     public function storeMembership(Request $request, Member $member)
     {
@@ -1065,7 +1123,7 @@ class MemberController extends Controller
 
             DB::commit();
 
-            // Vertrag wird erst bei Aktivierung der Mitgliedschaft generiert (MembershipActivated Event)
+            // The contract is generated only when the membership is activated (MembershipActivated event)
 
             return back()->with('success', $guestAccessRevoked
                 ? 'Mitgliedschaft wurde erfolgreich erstellt. Der Gastzugang wurde entzogen.'

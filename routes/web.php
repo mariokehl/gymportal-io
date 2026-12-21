@@ -34,6 +34,7 @@ use App\Http\Controllers\Web\Settings\EmailTemplateController;
 use App\Http\Controllers\Web\Settings\GuestPortalController;
 use App\Http\Controllers\Web\Settings\InkassoController as InkassoSettingsController;
 use App\Http\Controllers\Web\Settings\PaymentMethodsController;
+use App\Http\Controllers\Web\WidgetApiKeyController;
 use App\Models\MembershipPlan;
 use App\Rules\WidgetOrigin;
 use App\Services\WidgetOriginService;
@@ -83,7 +84,7 @@ Route::middleware(['auth', 'blocked.check'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 });
 
-// Billing-Routen
+// Billing routes
 Route::middleware(['auth', 'verified', 'blocked.check'])->group(function () {
     // Billing Management
     Route::get('/billing', [BillingController::class, 'index'])->name('billing.index');
@@ -91,7 +92,7 @@ Route::middleware(['auth', 'verified', 'blocked.check'])->group(function () {
     Route::post('/billing/cancel', [BillingController::class, 'cancelSubscription'])->name('billing.cancel');
 });
 
-// Paddle Webhook (ohne Auth-Middleware, aber mit IP-Adresse)
+// Paddle webhook (no auth middleware, but restricted by IP address)
 Route::post('/billing/webhook/paddle', [BillingController::class, 'paddleWebhook'])->name('billing.webhook')->middleware('paddleIp');
 
 // Protected routes
@@ -133,7 +134,7 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         Route::put('/{paymentMethod}', [PaymentMethodController::class, 'update'])->name('update');
         Route::put('/{paymentMethod}/set-default', [PaymentMethodController::class, 'setAsDefault'])->name('set-default');
         Route::put('/{paymentMethod}/deactivate', [PaymentMethodController::class, 'deactivate'])->name('deactivate');
-        // Neue SEPA-Mandat Routen
+        // SEPA mandate routes
         Route::put('/{paymentMethod}/mark-signed', [PaymentMethodController::class, 'markSepaMandateAsSigned'])->name('mark-signed');
         Route::put('/{paymentMethod}/activate-mandate', [PaymentMethodController::class, 'activateSepaMandate'])->name('activate-mandate');
         Route::put('/{paymentMethod}/sync-mollie-mandate', [PaymentMethodController::class, 'syncMollieMandate'])->name('sync-mollie-mandate');
@@ -243,10 +244,10 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         // Rolling QR-Code Settings
         Route::put('/rolling-qr-settings', [AccessControlController::class, 'updateRollingQrSettings'])->name('rolling-qr-settings.update');
 
-        // Standortübergreifender Check-in
+        // Cross-location check-in
         Route::put('/cross-location', [AccessControlController::class, 'updateCrossLocation'])->name('cross-location.update');
 
-        // Check-in-Aufsteller (gedruckter QR-Code, Scan per Mitglieder-Smartphone)
+        // Check-in station (printed QR code, scanned with the member's smartphone)
         Route::put('/checkin-station', [AccessControlController::class, 'updateCheckinStation'])->name('checkin-station.update');
         Route::post('/checkin-station/regenerate', [AccessControlController::class, 'regenerateCheckinStationToken'])->name('checkin-station.regenerate');
 
@@ -261,7 +262,7 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
         Route::post('/be-in-settings/locations', [AccessControlController::class, 'beInLocations'])->name('be-in-settings.locations');
     });
 
-    // Sperrliste / Betrugsprävention
+    // Block list / fraud prevention
     Route::prefix('blocklist')->name('blocklist.')->group(function () {
         Route::get('/', [BlocklistController::class, 'index'])->name('index');
         Route::post('/manual', [BlocklistController::class, 'storeManual'])->name('store-manual');
@@ -371,7 +372,7 @@ Route::middleware(['auth:web', 'verified', 'subscription', 'blocked.check'])->gr
     });
 });
 
-// Benutzer-Simulation
+// User impersonation
 Route::middleware(['auth:web', 'basic.auth'])->prefix('admin')->group(function () {
     Route::get('/impersonate', [ImpersonationController::class, 'index'])->name('impersonate.index');
     Route::post('/impersonate/{user}', [ImpersonationController::class, 'impersonate'])->name('impersonate.start');
@@ -384,7 +385,7 @@ Route::middleware(['auth:web', 'basic.auth'])->prefix('admin')->group(function (
     Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('admin.users.destroy');
 });
 
-// Zusätzliche Widget-Admin-Routes für AJAX-Calls
+// Additional widget admin routes for AJAX calls
 Route::prefix('admin/widget')->name('admin.widget.')->middleware('auth')->group(function () {
     Route::get('/contracts', function () {
         /** @var User $user */
@@ -459,42 +460,9 @@ Route::prefix('admin/widget')->name('admin.widget.')->middleware('auth')->group(
         }
     })->name('update');
 
-    Route::post('/regenerate-api-key', function () {
-        /** @var User $user */
-        $user = Auth::user();
-
-        try {
-            return response()->json([
-                'success' => true,
-                'api_key' => $user->currentGym->regenerateApiKey(),
-            ]);
-
-        } catch (Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Fehler beim Generieren des API-Keys: '.$e->getMessage(),
-            ], 500);
-        }
-    })->name('regenerate-api-key');
-
-    Route::get('/api-keys', function () {
-        /** @var User $user */
-        $user = Auth::user();
-
-        try {
-            return response()->json([
-                'success' => true,
-                'public_key' => $user->currentGym->api_key,
-                'private_key' => 'sk_live_notimplementedyet',
-            ]);
-
-        } catch (Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Fehler beim Laden der API-Keys: '.$e->getMessage(),
-            ], 500);
-        }
-    })->name('api-keys');
+    Route::get('/api-keys', [WidgetApiKeyController::class, 'show'])->name('api-keys');
+    Route::post('/regenerate-api-key', [WidgetApiKeyController::class, 'regeneratePublicKey'])->name('regenerate-api-key');
+    Route::post('/regenerate-secret-key', [WidgetApiKeyController::class, 'regenerateSecretKey'])->name('regenerate-secret-key');
 });
 
 Route::prefix('embed')->name('embed.')->group(function () {

@@ -1226,7 +1226,7 @@ class MollieService
     /**
      * Folder Mollie status on local status
      */
-    protected function mapMollieStatus(string $mollieStatus): string
+    public function mapMollieStatus(string $mollieStatus): string
     {
         return match ($mollieStatus) {
             'open' => 'pending',

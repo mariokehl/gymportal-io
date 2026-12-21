@@ -16,6 +16,11 @@ class Gym extends Model
     const DEFAULT_ORGANIZATION_NAME = 'Mein Fitnessstudio';
 
     /**
+     * Prefix of the widget REST API secret key (the public key uses pk_live_).
+     */
+    public const WIDGET_SECRET_KEY_PREFIX = 'sk_live_';
+
+    /**
      * Only members registered at this location may check in. Matches the
      * behaviour of the system before cross-location check-in existed.
      */
@@ -163,6 +168,7 @@ class Gym extends Model
         'checkin_station_enabled' => 'boolean',
         'rolling_qr_enabled' => 'boolean',
         'api_key_generated_at' => 'datetime',
+        'widget_secret_key_generated_at' => 'datetime',
         'pwa_enabled' => 'boolean',
         'pwa_settings' => 'array',
         'opening_hours' => 'array',
@@ -175,6 +181,8 @@ class Gym extends Model
 
     protected $hidden = [
         'api_key',
+        'widget_secret_key_hash',
+        'widget_secret_key_last4',
         'scanner_secret_key',
         'checkin_station_token',
         // Contains the encrypted partner password; the frontend gets the
@@ -438,7 +446,10 @@ class Gym extends Model
     }
 
     /**
-     * Bestimmte Legal URL nach Typ abrufen
+     * URL of one legal document of the gym.
+     *
+     * @param  string  $type  Document type, one of the GymLegalUrl::TYPE_* constants
+     * @return string|null The URL, or null if none is stored
      */
     public function getLegalUrl(string $type): ?string
     {
@@ -446,7 +457,9 @@ class Gym extends Model
     }
 
     /**
-     * Alle Legal URLs als assoziatives Array [type => url]
+     * All legal document URLs of the gym.
+     *
+     * @return array<string, string> URL per document type
      */
     public function getLegalUrlsArray(): array
     {
@@ -456,7 +469,9 @@ class Gym extends Model
     // === NEW PWA THEMING METHODS ===
 
     /**
-     * PWA Theme Attribute - für Frontend Consumption
+     * PWA theme attribute, consumed by the frontend.
+     *
+     * @return Attribute<array<string, mixed>, never>
      */
     protected function theme(): Attribute
     {
@@ -477,13 +492,15 @@ class Gym extends Model
     }
 
     /**
-     * PWA Manifest Attribute - Dynamic manifest generation
+     * PWA manifest attribute: the web app manifest, generated dynamically.
+     *
+     * @return Attribute<array<string, mixed>, never>
      */
     protected function pwaManifest(): Attribute
     {
         return Attribute::make(
             get: function () {
-                // Domain aus Request oder als Standard festlegen
+                // Domain from the request, otherwise the configured default
                 $domain = request()->header('Origin') ?: config('app.pwa_url');
 
                 return [
@@ -1333,6 +1350,54 @@ class Gym extends Model
         $this->save();
 
         return $this->api_key;
+    }
+
+    /**
+     * Creates a new secret key for the widget REST API and invalidates the
+     * previous one. Only the hash is stored, so the returned plain key can
+     * be shown to the operator exactly once.
+     *
+     * @return string The new plain secret key (sk_live_…)
+     */
+    public function generateWidgetSecretKey(): string
+    {
+        $secretKey = self::WIDGET_SECRET_KEY_PREFIX.Str::random(48);
+
+        $this->forceFill([
+            'widget_secret_key_hash' => hash('sha256', $secretKey),
+            'widget_secret_key_last4' => substr($secretKey, -4),
+            'widget_secret_key_generated_at' => now(),
+        ])->save();
+
+        return $secretKey;
+    }
+
+    /**
+     * Whether a secret key for the widget REST API has been generated.
+     *
+     * @return bool True if a key hash is stored
+     */
+    public function hasWidgetSecretKey(): bool
+    {
+        return ! empty($this->widget_secret_key_hash);
+    }
+
+    /**
+     * Finds the gym a widget REST API secret key belongs to.
+     *
+     * @param  string  $secretKey  The plain secret key from the Authorization header
+     * @return self|null The gym, or null for an unknown or malformed key
+     */
+    public static function findByWidgetSecretKey(string $secretKey): ?self
+    {
+        if (! str_starts_with($secretKey, self::WIDGET_SECRET_KEY_PREFIX)) {
+            return null;
+        }
+
+        $hash = hash('sha256', $secretKey);
+        $gym = self::where('widget_secret_key_hash', $hash)->first();
+
+        return $gym && hash_equals($gym->widget_secret_key_hash, $hash) ? $gym : null;
     }
 
     public function getWidgetSettingsAttribute($value)

@@ -22,7 +22,7 @@ class MemberMailDispatchTest extends TestCase
 {
     private function makeMember(?string $email): Member
     {
-        $member = new Member();
+        $member = new Member;
         $member->id = 1;
         $member->email = $email;
 
@@ -46,10 +46,10 @@ class MemberMailDispatchTest extends TestCase
 
         $result = $dispatcher->sendToMember(
             $this->makeMember('member@example.com'),
-            new DummyMemberMail(),
+            new DummyMemberMail,
         );
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('member@example.com');
         });
@@ -64,7 +64,7 @@ class MemberMailDispatchTest extends TestCase
 
         $result = $dispatcher->sendToMember(
             $this->makeMember(null),
-            new DummyMemberMail(),
+            new DummyMemberMail,
         );
 
         $this->assertTrue($result->wasSkipped());
@@ -80,7 +80,7 @@ class MemberMailDispatchTest extends TestCase
 
         $result = $dispatcher->sendToMember(
             $this->makeMember('uuid@import.local'),
-            new DummyMemberMail(),
+            new DummyMemberMail,
         );
 
         $this->assertTrue($result->wasSkipped());
@@ -97,14 +97,14 @@ class MemberMailDispatchTest extends TestCase
 
         $result = $dispatcher->sendToAddress(
             $this->makeMember('member@example.com'),
-            new DummyMemberMail(),
+            new DummyMemberMail,
             'override@example.com',
         );
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('override@example.com')
-                && !$mail->hasTo('member@example.com');
+                && ! $mail->hasTo('member@example.com');
         });
     }
 
@@ -117,7 +117,7 @@ class MemberMailDispatchTest extends TestCase
 
         $result = $dispatcher->sendToAddress(
             $this->makeMember('member@example.com'),
-            new DummyMemberMail(),
+            new DummyMemberMail,
             'synthetic@import.local',
         );
 
@@ -134,7 +134,7 @@ class MemberMailDispatchTest extends TestCase
 
         $result = $dispatcher->sendToAddress(
             $this->makeMember('member@example.com'),
-            new DummyMemberMail(),
+            new DummyMemberMail,
             null,
         );
 

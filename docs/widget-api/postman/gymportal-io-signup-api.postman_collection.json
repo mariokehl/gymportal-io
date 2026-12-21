@@ -1,0 +1,644 @@
+{
+  "info": {
+    "name": "gymportal.io membership sign-up API (v1)",
+    "description": "REST API for concluding memberships online (`/api/v1/signup`), the technical base for server-side widget integrations. Reference: `docs/api/specs/signup.yaml` (docs.gymportal.io).\n\nSet `baseUrl`, `secretKey` and, for the public-key request, `publicKey` and `studioId` in the collection variables. Run the catalog folder first: it stores a plan, a payment method and the current legal text versions for the contract requests.\n\nNever use the secret key in a browser: requests with the secret key and an `Origin` header are rejected.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{secretKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://gymportal-io.ddev.site/api/v1/signup",
+      "description": "API base URL"
+    },
+    {
+      "key": "secretKey",
+      "value": "",
+      "description": "sk_live_… (Online-Widget → REST API → API-Schlüssel, shown once)"
+    },
+    {
+      "key": "publicKey",
+      "value": "",
+      "description": "pk_live_… public key of the gym"
+    },
+    {
+      "key": "studioId",
+      "value": "",
+      "description": "Gym id (X-Studio-ID)"
+    },
+    {
+      "key": "planId",
+      "value": "",
+      "description": "Set by GET /plans"
+    },
+    {
+      "key": "paymentMethod",
+      "value": "",
+      "description": "Set by GET /payment-methods"
+    },
+    {
+      "key": "termsVersion",
+      "value": "null",
+      "description": "JSON value, set by GET /legal-documents"
+    },
+    {
+      "key": "cancellationVersion",
+      "value": "null",
+      "description": "JSON value, set by GET /legal-documents"
+    },
+    {
+      "key": "privacyVersion",
+      "value": "null",
+      "description": "JSON value, set by GET /legal-documents"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "",
+      "description": "Set by the pre-request script of Create contract"
+    },
+    {
+      "key": "customerEmail",
+      "value": "",
+      "description": "Set by the pre-request script of Create contract"
+    }
+  ],
+  "item": [
+    {
+      "name": "Catalog",
+      "item": [
+        {
+          "name": "List plans",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const plans = pm.response.json().data;",
+                  "pm.test('returns plans with add-ons', () => {",
+                  "    pm.expect(plans).to.be.an('array');",
+                  "    plans.forEach(plan => pm.expect(plan).to.have.property('addons'));",
+                  "});",
+                  "if (plans.length) {",
+                  "    pm.collectionVariables.set('planId', plans[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans"
+              ]
+            },
+            "description": "Sellable plans with their add-ons (`mode`: `included` | `optional`) and discount fields. Stores the first plan as `planId`."
+          }
+        },
+        {
+          "name": "List payment methods",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('returns payment methods and SEPA creditor data', () => {",
+                  "    pm.expect(body.data).to.be.an('array');",
+                  "    pm.expect(body).to.have.property('sepa_mandate');",
+                  "});",
+                  "// Prefer a method without Mollie redirect, so Create contract completes directly",
+                  "const method = body.data.find(m => m.type === 'standard') || body.data[0];",
+                  "if (method) {",
+                  "    pm.collectionVariables.set('paymentMethod', method.key);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payment-methods",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payment-methods"
+              ]
+            },
+            "description": "Payment methods offered for online contracts, plus `sepa_mandate` for the mandate text. Stores a method as `paymentMethod`."
+          }
+        },
+        {
+          "name": "List legal documents",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const documents = pm.response.json().data;",
+                  "const versions = {",
+                  "    terms_and_conditions: 'termsVersion',",
+                  "    cancellation_policy: 'cancellationVersion',",
+                  "    privacy_policy: 'privacyVersion',",
+                  "};",
+                  "pm.test('returns the three legal texts', () => {",
+                  "    Object.keys(versions).forEach(type => pm.expect(documents.map(d => d.type)).to.include(type));",
+                  "});",
+                  "// Stored as JSON so that a missing text (version null) is sent as null",
+                  "documents.forEach(document => {",
+                  "    if (versions[document.type]) {",
+                  "        pm.collectionVariables.set(versions[document.type], JSON.stringify(document.version));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal-documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal-documents"
+              ]
+            },
+            "description": "Terms, withdrawal policy and privacy policy with URL and current version. Show them to the customer and send the versions in `legal_consents`."
+          }
+        },
+        {
+          "name": "Checkout summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const summary = pm.response.json().data;",
+                  "pm.test('has contract start and total', () => {",
+                  "    pm.expect(summary.contract_start).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "    pm.expect(summary).to.have.property('free_period');",
+                  "    pm.expect(summary.total_over_term).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/checkout-summary?plan_id={{planId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checkout-summary"
+              ],
+              "query": [
+                {
+                  "key": "plan_id",
+                  "value": "{{planId}}"
+                }
+              ]
+            },
+            "description": "Contract overview for a sign-up today, as the checkout shows it: `contract_start`, `free_period`, term, notice period and the total over the initial term. Add `selected_addons[]=<id>` for optional add-ons. Uses the stored `planId`."
+          }
+        },
+        {
+          "name": "Form settings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('has birth date rules', () => pm.expect(pm.response.json().data.birth_date).to.have.all.keys('required', 'min_age', 'earliest', 'latest'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/form-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "form-settings"
+              ]
+            },
+            "description": "Rules of the sign-up form: whether the birth date is required and the range accepted (`earliest`, `latest`)."
+          }
+        },
+        {
+          "name": "List plans (public key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{publicKey}}"
+              },
+              {
+                "key": "X-Studio-ID",
+                "value": "{{studioId}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans"
+              ]
+            },
+            "description": "Reading endpoints also accept the public key."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contracts",
+      "item": [
+        {
+          "name": "Create contract",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh Idempotency-Key and e-mail per run, so the request can be sent repeatedly",
+                  "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('customerEmail', 'max.mustermann+' + Date.now() + '@example.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('returns member and membership', () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property('member');",
+                  "    pm.expect(body).to.have.property('membership');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": {{planId}},\n  \"salutation\": \"Herr\",\n  \"first_name\": \"Max\",\n  \"last_name\": \"Mustermann\",\n  \"email\": \"{{customerEmail}}\",\n  \"phone\": \"+49 151 1234567\",\n  \"birth_date\": \"1990-05-17\",\n  \"address\": \"Musterstraße 1\",\n  \"postal_code\": \"12345\",\n  \"city\": \"Musterstadt\",\n  \"country\": \"DE\",\n  \"payment_method\": \"{{paymentMethod}}\",\n  \"iban\": \"DE89370400440532013000\",\n  \"account_holder\": \"Max Mustermann\",\n  \"sepa_mandate_acknowledged\": true,\n  \"selected_addons\": [],\n  \"legal_consents\": {\n    \"terms_and_conditions\": { \"accepted\": true, \"version\": {{termsVersion}} },\n    \"cancellation_policy\": { \"acknowledged\": true, \"version\": {{cancellationVersion}} },\n    \"privacy_policy\": { \"acknowledged\": true, \"version\": {{privacyVersion}} }\n  },\n  \"customer_ip\": \"203.0.113.7\",\n  \"customer_user_agent\": \"Mozilla/5.0 (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ]
+            },
+            "description": "Concludes a membership. Needs the secret key, an `Idempotency-Key` and `legal_consents` with the current versions. Mollie redirect methods answer with `requires_payment: true` and a `checkout_url`.\n\nCreates a real member in the gym: use a test gym."
+          }
+        },
+        {
+          "name": "Repeat with same Idempotency-Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 duplicate_request', () => {",
+                  "    pm.response.to.have.status(409);",
+                  "    pm.expect(pm.response.json().error).to.eql('duplicate_request');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": {{planId}},\n  \"salutation\": \"Herr\",\n  \"first_name\": \"Max\",\n  \"last_name\": \"Mustermann\",\n  \"email\": \"{{customerEmail}}\",\n  \"phone\": \"+49 151 1234567\",\n  \"birth_date\": \"1990-05-17\",\n  \"address\": \"Musterstraße 1\",\n  \"postal_code\": \"12345\",\n  \"city\": \"Musterstadt\",\n  \"country\": \"DE\",\n  \"payment_method\": \"{{paymentMethod}}\",\n  \"iban\": \"DE89370400440532013000\",\n  \"account_holder\": \"Max Mustermann\",\n  \"sepa_mandate_acknowledged\": true,\n  \"selected_addons\": [],\n  \"legal_consents\": {\n    \"terms_and_conditions\": { \"accepted\": true, \"version\": {{termsVersion}} },\n    \"cancellation_policy\": { \"acknowledged\": true, \"version\": {{cancellationVersion}} },\n    \"privacy_policy\": { \"acknowledged\": true, \"version\": {{privacyVersion}} }\n  },\n  \"customer_ip\": \"203.0.113.7\",\n  \"customer_user_agent\": \"Mozilla/5.0 (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ]
+            },
+            "description": "Sends the key of the last Create contract again. A completed request blocks its key for 24 hours."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Errors",
+      "item": [
+        {
+          "name": "Missing Idempotency-Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 idempotency_key_required', () => {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.json().error).to.eql('idempotency_key_required');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": {{planId}},\n  \"salutation\": \"Herr\",\n  \"first_name\": \"Max\",\n  \"last_name\": \"Mustermann\",\n  \"email\": \"{{customerEmail}}\",\n  \"phone\": \"+49 151 1234567\",\n  \"birth_date\": \"1990-05-17\",\n  \"address\": \"Musterstraße 1\",\n  \"postal_code\": \"12345\",\n  \"city\": \"Musterstadt\",\n  \"country\": \"DE\",\n  \"payment_method\": \"{{paymentMethod}}\",\n  \"iban\": \"DE89370400440532013000\",\n  \"account_holder\": \"Max Mustermann\",\n  \"sepa_mandate_acknowledged\": true,\n  \"selected_addons\": [],\n  \"legal_consents\": {\n    \"terms_and_conditions\": { \"accepted\": true, \"version\": {{termsVersion}} },\n    \"cancellation_policy\": { \"acknowledged\": true, \"version\": {{cancellationVersion}} },\n    \"privacy_policy\": { \"acknowledged\": true, \"version\": {{privacyVersion}} }\n  },\n  \"customer_ip\": \"203.0.113.7\",\n  \"customer_user_agent\": \"Mozilla/5.0 (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Outdated legal text version",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh Idempotency-Key and e-mail per run, so the request can be sent repeatedly",
+                  "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('customerEmail', 'max.mustermann+' + Date.now() + '@example.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 legal_version_outdated', () => {",
+                  "    pm.response.to.have.status(422);",
+                  "    pm.expect(pm.response.json().error).to.eql('legal_version_outdated');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": {{planId}},\n  \"salutation\": \"Herr\",\n  \"first_name\": \"Max\",\n  \"last_name\": \"Mustermann\",\n  \"email\": \"{{customerEmail}}\",\n  \"phone\": \"+49 151 1234567\",\n  \"birth_date\": \"1990-05-17\",\n  \"address\": \"Musterstraße 1\",\n  \"postal_code\": \"12345\",\n  \"city\": \"Musterstadt\",\n  \"country\": \"DE\",\n  \"payment_method\": \"{{paymentMethod}}\",\n  \"iban\": \"DE89370400440532013000\",\n  \"account_holder\": \"Max Mustermann\",\n  \"sepa_mandate_acknowledged\": true,\n  \"selected_addons\": [],\n  \"legal_consents\": {\n    \"terms_and_conditions\": { \"accepted\": true, \"version\": \"outdated-version\" },\n    \"cancellation_policy\": { \"acknowledged\": true, \"version\": {{cancellationVersion}} },\n    \"privacy_policy\": { \"acknowledged\": true, \"version\": {{privacyVersion}} }\n  },\n  \"customer_ip\": \"203.0.113.7\",\n  \"customer_user_agent\": \"Mozilla/5.0 (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ]
+            },
+            "description": "A version that is not the current one is rejected; the customer has to see the current texts first."
+          }
+        },
+        {
+          "name": "Create contract with public key",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh Idempotency-Key and e-mail per run, so the request can be sent repeatedly",
+                  "pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('customerEmail', 'max.mustermann+' + Date.now() + '@example.com');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 secret_key_required', () => {",
+                  "    pm.response.to.have.status(403);",
+                  "    pm.expect(pm.response.json().error).to.eql('secret_key_required');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{publicKey}}"
+              },
+              {
+                "key": "X-Studio-ID",
+                "value": "{{studioId}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": {{planId}},\n  \"salutation\": \"Herr\",\n  \"first_name\": \"Max\",\n  \"last_name\": \"Mustermann\",\n  \"email\": \"{{customerEmail}}\",\n  \"phone\": \"+49 151 1234567\",\n  \"birth_date\": \"1990-05-17\",\n  \"address\": \"Musterstraße 1\",\n  \"postal_code\": \"12345\",\n  \"city\": \"Musterstadt\",\n  \"country\": \"DE\",\n  \"payment_method\": \"{{paymentMethod}}\",\n  \"iban\": \"DE89370400440532013000\",\n  \"account_holder\": \"Max Mustermann\",\n  \"sepa_mandate_acknowledged\": true,\n  \"selected_addons\": [],\n  \"legal_consents\": {\n    \"terms_and_conditions\": { \"accepted\": true, \"version\": {{termsVersion}} },\n    \"cancellation_policy\": { \"acknowledged\": true, \"version\": {{cancellationVersion}} },\n    \"privacy_policy\": { \"acknowledged\": true, \"version\": {{privacyVersion}} }\n  },\n  \"customer_ip\": \"203.0.113.7\",\n  \"customer_user_agent\": \"Mozilla/5.0 (Postman)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/contracts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contracts"
+              ]
+            },
+            "description": "Concluding a contract needs the secret key."
+          }
+        },
+        {
+          "name": "Invalid secret key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 invalid_secret_key', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().error).to.eql('invalid_secret_key');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "sk_live_invalid",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "plans"
+              ]
+            },
+            "description": "After 10 failed attempts the client IP is blocked for 15 minutes (429)."
+          }
+        }
+      ]
+    }
+  ]
+}

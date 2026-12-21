@@ -1215,7 +1215,7 @@ class AgentApiTest extends TestCase
             ->sort()->values()->all();
 
         $this->assertNotEmpty($routes);
-        $this->assertSame($prefix, $spec['servers'][0]['url']);
+        $this->assertSame($prefix, parse_url($spec['servers'][0]['url'], PHP_URL_PATH));
         $this->assertSame($routes, $documented);
         $this->assertStringContainsString('${BASE}'.$prefix.'/', file_get_contents(base_path('agent-api/mcp/server.mjs')));
     }
