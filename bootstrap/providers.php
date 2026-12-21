@@ -1,6 +1,11 @@
 <?php
 
+use App\Providers\ApiDocsServiceProvider;
+use App\Providers\AppServiceProvider;
+use App\Providers\BroadcastServiceProvider;
+
 return [
-    App\Providers\AppServiceProvider::class,
-    App\Providers\BroadcastServiceProvider::class,
+    AppServiceProvider::class,
+    ApiDocsServiceProvider::class,
+    BroadcastServiceProvider::class,
 ];
