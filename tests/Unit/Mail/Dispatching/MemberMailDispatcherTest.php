@@ -50,7 +50,7 @@ class MemberMailDispatcherTest extends TestCase
 
         $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail);
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         Mail::assertSent(DummyMemberMail::class, 1);
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('real@example.com');
@@ -176,7 +176,7 @@ class MemberMailDispatcherTest extends TestCase
             new DummyMemberMail,
         );
 
-        $this->assertTrue($vip->wasSent());
+        $this->assertSame('sent', $vip->status);
         $this->assertTrue($nonVip->wasSkipped());
         $this->assertSame('NOT_VIP', $nonVip->errorCode);
     }
@@ -219,7 +219,7 @@ class MemberMailDispatcherTest extends TestCase
             'override@example.com',
         );
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('override@example.com')
                 && ! $mail->hasTo('real@example.com');

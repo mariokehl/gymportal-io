@@ -49,7 +49,7 @@ class MemberMailDispatchTest extends TestCase
             new DummyMemberMail,
         );
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('member@example.com');
         });
@@ -101,7 +101,7 @@ class MemberMailDispatchTest extends TestCase
             'override@example.com',
         );
 
-        $this->assertTrue($result->wasSent());
+        $this->assertSame('sent', $result->status);
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('override@example.com')
                 && ! $mail->hasTo('member@example.com');
