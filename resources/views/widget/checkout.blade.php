@@ -59,7 +59,8 @@
                 if ($forcedStart) {
                     $paidStart = $forcedStart;
                 } elseif ($startsFirstOfMonth) {
-                    $paidStart = $today->copy()->addMonth()->startOfMonth();
+                    // startOfMonth first: 31 January + 1 month overflows into March
+                    $paidStart = $today->copy()->startOfMonth()->addMonth();
                 } else {
                     $paidStart = $today;
                 }
