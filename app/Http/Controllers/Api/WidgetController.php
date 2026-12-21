@@ -80,6 +80,7 @@ class WidgetController extends Controller
             'name' => $gym->name,
             'mandate_name' => $this->catalog->mandateName($gym, $paymentMethods),
             'creditor_identifier' => $gym->creditor_identifier,
+            'mandate' => $this->catalog->mandateText($this->catalog->mandateName($gym, $paymentMethods), $gym->creditor_identifier),
             'widget_settings' => $gym->widget_settings,
             'payment_methods' => $paymentMethods,
         ];

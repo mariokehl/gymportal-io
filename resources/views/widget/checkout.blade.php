@@ -39,30 +39,13 @@
                 <span class="value">{{ $planData['name'] ?? 'Unbekannt' }}</span>
             </div>
             @php
+                // Start and free period as the membership will be created
+                // (WidgetCatalogService::contractStart, shared with the REST API).
                 $today = now();
-
-                // Fixed contract start takes precedence over the free period logic
-                // as long as the configured date is still in the future.
-                $forcedStart = null;
-                if (($planData['start_date_mode'] ?? 'next_possible') === 'fixed' && !empty($planData['fixed_start_date'])) {
-                    $fixedStart = \Carbon\Carbon::parse($planData['fixed_start_date'])->startOfDay();
-                    if ($today->copy()->startOfDay()->lt($fixedStart)) {
-                        $forcedStart = $fixedStart;
-                    }
-                }
-
-                $startsFirstOfMonth = !$forcedStart
-                    && ($gymData['contracts_start_first_of_month'] ?? false)
-                    && $today->day !== 1;
-                $freePeriodEnd = $startsFirstOfMonth ? $today->copy()->endOfMonth() : null;
-
-                if ($forcedStart) {
-                    $paidStart = $forcedStart;
-                } elseif ($startsFirstOfMonth) {
-                    $paidStart = $today->copy()->addMonth()->startOfMonth();
-                } else {
-                    $paidStart = $today;
-                }
+                $contractStart = app(\App\Services\WidgetCatalogService::class)->contractStartFromData($planData ?? [], $gymData ?? []);
+                $paidStart = $contractStart['contract_start'];
+                $freePeriodEnd = $contractStart['free_period']['end_date'] ?? null;
+                $startsFirstOfMonth = $freePeriodEnd !== null;
             @endphp
 
             @if($startsFirstOfMonth)
@@ -171,30 +154,10 @@
                 </span>
             </div>
             @php
-                // Total cost over the initial contract term: the plan total
-                // (recurring contributions + activation fee) plus the cost of
-                // every paid add-on the customer actually has to pay for.
-                // Included add-ons are free and must not be added. Recurring
-                // add-ons are charged every month, so they count once per month
-                // of the initial term; one-time add-ons count once.
-                //
-                // A discounted plan carries its own contribution sum, which
-                // already accounts for the phases; the activation fee is added
-                // on top of it the same way the calculator does.
-                $contractTotal = isset($planData['discounted_contract_total']) && count($discountSegments) > 1
-                    ? $planData['discounted_contract_total'] + ($planData['setup_fee'] ?? 0)
-                    : ($planData['membership_price']['total_price'] ?? 0);
-                $addonsTotal = 0;
-                foreach ($addons ?? [] as $addon) {
-                    if (($addon['mode'] ?? null) === 'included') {
-                        continue;
-                    }
-
-                    $addonsTotal += ($addon['is_recurring'] ?? false)
-                        ? $addon['price'] * $commitmentMonths
-                        : $addon['price'];
-                }
-                $totalOverTerm = $contractTotal + $addonsTotal;
+                // Total cost over the initial contract term: plan total plus every
+                // paid add-on, recurring ones per month of the term
+                // (WidgetCatalogService::contractTotals, shared with the REST API).
+                $totalOverTerm = app(\App\Services\WidgetCatalogService::class)->contractTotals($planData ?? [], $addons ?? [])['total_over_term'];
             @endphp
             <div class="detail-row">
                 <span class="label">Gesamtpreis Erstvertragslaufzeit:</span>
