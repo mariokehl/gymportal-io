@@ -6,7 +6,8 @@ info:
     Interface for AI agents and automations of one gym. The gym comes from the
     token, every area has its own read ability.
 servers:
-  - url: /api/v1/agent
+  - url: https://my.gymportal.io/api/v1/agent
+    description: Production
 security:
   - bearer: []
 components:
@@ -22,22 +23,51 @@ components:
         error:
           type: object
           properties:
-            code: { type: string }
+            code: { type: string, example: missing_ability }
             message: { type: string }
+            required_ability: { type: string, description: 'Only for missing_ability' }
   responses:
-    Ok: { description: "success=true, payload under data" }
-    Unauthenticated: { description: "Token missing, unknown, revoked or expired", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-    Forbidden: { description: The token lacks the ability (error.required_ability) }
+    Ok: { description: 'success=true, payload under data' }
+    Unauthenticated:
+      description: 'Token missing, unknown, revoked or expired (unauthenticated). After repeated failures the IP is blocked for a while.'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: 'The token lacks the ability (missing_ability, with error.required_ability), or the gym has no active trial or subscription (gym_without_access)'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NoAccess:
+      description: 'The gym has no active trial or subscription (gym_without_access)'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     NotFound: { description: No such member in this gym }
 paths:
   /health:
-    get: { summary: Gym and abilities of the token, plus until when the gym has access (access.trial_ends_at, access.subscription_ends_at), responses: { '200': { $ref: '#/components/responses/Ok' }, '401': { $ref: '#/components/responses/Unauthenticated' } } }
+    get:
+      operationId: getHealth
+      summary: 'Gym and abilities of the token, plus until when the gym has access (access.trial_ends_at, access.subscription_ends_at)'
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/NoAccess' }
   /plans:
-    get: { summary: "Active plans with promotional phases (discount_phases) and add-ons", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: listPlans
+      summary: 'Active plans with promotional phases (discount_phases) and add-ons'
+      x-ability: plans.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /settings:
-    get: { summary: "Payment methods the gym accepts and links to its legal texts (no provider credentials)", x-ability: plans.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getSettings
+      summary: 'Payment methods the gym accepts and links to its legal texts (no provider credentials)'
+      x-ability: plans.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /members:
     get:
+      operationId: listMembers
       summary: Search members
       x-ability: members.read
       parameters:
@@ -45,51 +75,117 @@ paths:
         - { name: status, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer } }
         - { name: per_page, in: query, schema: { type: integer, maximum: 100 } }
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /members/lookup:
     get:
-      summary: Find exactly one member (match = unique, none, ambiguous)
+      operationId: lookupMember
+      summary: 'Find exactly one member (match = unique, none, ambiguous)'
       x-ability: members.read
       parameters:
         - { name: email, in: query, schema: { type: string } }
         - { name: member_number, in: query, schema: { type: string } }
         - { name: phone, in: query, schema: { type: string } }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: No search criterion } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: No search criterion }
   /members/{memberId}:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: Master data, x-ability: members.read, responses: { '200': { $ref: '#/components/responses/Ok' }, '404': { $ref: '#/components/responses/NotFound' } } }
+    get:
+      operationId: getMember
+      summary: Master data
+      x-ability: members.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/contract:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: "Contract with cancellation date, notice period, pause, withdrawal", x-ability: contracts.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getMemberContract
+      summary: 'Contract with cancellation date, notice period, pause, withdrawal'
+      x-ability: contracts.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/access:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: "Access: should it work by the scanner rules (blockers), and the last denied scan with the reason the portal stored", x-ability: access.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getMemberAccess
+      summary: 'Access: should it work by the scanner rules (blockers), and the last denied scan with the reason the portal stored'
+      x-ability: access.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/access-attempts:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
     get:
+      operationId: listMemberAccessAttempts
       summary: "Scans and station check-ins, granted or denied, with the portal's own denial reason (also those at other locations of the organisation)"
       x-ability: access.read
       parameters:
         - { name: result, in: query, schema: { type: string, enum: [all, denied, granted], default: all } }
         - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 200 } }
-      responses: { '200': { $ref: '#/components/responses/Ok' }, '422': { description: Unknown value for result } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: Unknown value for result }
   /members/{memberId}/check-ins:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: Recent visits, x-ability: access.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: listMemberCheckIns
+      summary: Recent visits
+      x-ability: access.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /members/{memberId}/payments:
     parameters: [ { $ref: '#/components/parameters/memberId' } ]
-    get: { summary: Payments with the sum of the failed ones, x-ability: payments.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: listMemberPayments
+      summary: Payments with the sum of the failed ones
+      x-ability: payments.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /occupancy:
     get:
+      operationId: getOccupancy
       summary: Visits by weekday and hour
       x-ability: stats.read
       parameters: [ { name: days, in: query, schema: { type: integer, default: 56 } } ]
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /stats:
-    get: { summary: "Key figures of the gym (revenue only with payments.read)", x-ability: stats.read, responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    get:
+      operationId: getStats
+      summary: 'Key figures of the gym (revenue only with payments.read)'
+      x-ability: stats.read
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /insights/monthly:
     get:
-      summary: "Counts per month: joins, cancellations, leavers, members, churn rate; list fees only with payments.read. No person in the answer"
+      operationId: getMonthlyInsights
+      summary: 'Counts per month: joins, cancellations, leavers, members, churn rate; list fees only with payments.read. No person in the answer'
       description: >-
         The member is the unit: a change of plan is neither a join nor a leave, free trial plans do not count.
         Pending contracts (widget sign-ups not yet activated, presale) count only once active and are listed
@@ -99,12 +195,19 @@ paths:
         a measure of contract volume, not revenue.
       x-ability: stats.read
       parameters: [ { name: months, in: query, schema: { type: integer, default: 12, maximum: 120 } } ]
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /insights/inactive-members:
     get:
+      operationId: listInactiveMembers
       summary: Members with a running contract and no visit for N days
       x-ability: stats.read
       parameters:
         - { name: days, in: query, schema: { type: integer, default: 30 } }
         - { name: limit, in: query, schema: { type: integer, default: 50 } }
-      responses: { '200': { $ref: '#/components/responses/Ok' } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
