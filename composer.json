@@ -76,7 +76,7 @@
             "@php artisan test"
         ],
         "api-docs": [
-            "@php artisan scramble:export --api=internal --path=docs/api/specs/internal.json"
+            "@php artisan api-docs:export"
         ]
     },
     "extra": {

@@ -1829,10 +1829,7 @@
                                                     "type": "integer"
                                                 },
                                                 "payment_status": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "checkout_url": {
                                                     "type": [
@@ -1957,10 +1954,7 @@
                                             "type": "object",
                                             "properties": {
                                                 "payment_status": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -6592,10 +6586,7 @@
                                                                     "format": "date"
                                                                 },
                                                                 "status": {
-                                                                    "type": [
-                                                                        "string",
-                                                                        "null"
-                                                                    ]
+                                                                    "type": "string"
                                                                 }
                                                             },
                                                             "required": [
@@ -6622,10 +6613,7 @@
                                                                     "format": "date"
                                                                 },
                                                                 "status": {
-                                                                    "type": [
-                                                                        "string",
-                                                                        "null"
-                                                                    ]
+                                                                    "type": "string"
                                                                 }
                                                             },
                                                             "required": [
@@ -7918,9 +7906,6 @@
                     "gym_id": {
                         "type": "integer"
                     },
-                    "location_scope": {
-                        "type": "string"
-                    },
                     "name": {
                         "type": "string"
                     },
@@ -7933,14 +7918,38 @@
                     "price": {
                         "type": "string"
                     },
-                    "original_price": {
+                    "billing_cycle": {
+                        "type": "string"
+                    },
+                    "is_active": {
+                        "type": "boolean"
+                    },
+                    "commitment_months": {
+                        "type": "integer"
+                    },
+                    "cancellation_period": {
+                        "type": "integer"
+                    },
+                    "created_at": {
                         "type": [
                             "string",
                             "null"
-                        ]
+                        ],
+                        "format": "date-time"
                     },
-                    "discounts_enabled": {
-                        "type": "boolean"
+                    "updated_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "deleted_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
                     },
                     "setup_fee": {
                         "type": "string"
@@ -7950,43 +7959,6 @@
                     },
                     "trial_price": {
                         "type": "string"
-                    },
-                    "billing_cycle": {
-                        "type": "string"
-                    },
-                    "is_active": {
-                        "type": "boolean"
-                    },
-                    "is_free_trial_plan": {
-                        "type": "boolean"
-                    },
-                    "commitment_months": {
-                        "type": "integer"
-                    },
-                    "cancellation_period": {
-                        "type": "integer"
-                    },
-                    "cancellation_period_unit": {
-                        "type": "string"
-                    },
-                    "auto_renew_type": {
-                        "type": "string"
-                    },
-                    "renewal_months": {
-                        "type": [
-                            "integer",
-                            "null"
-                        ]
-                    },
-                    "start_date_mode": {
-                        "type": "string"
-                    },
-                    "fixed_start_date": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
-                        "format": "date"
                     },
                     "features": {
                         "type": [
@@ -8014,26 +7986,42 @@
                             "null"
                         ]
                     },
-                    "created_at": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
-                        "format": "date-time"
+                    "is_free_trial_plan": {
+                        "type": "boolean"
                     },
-                    "updated_at": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
-                        "format": "date-time"
+                    "cancellation_period_unit": {
+                        "type": "string"
                     },
-                    "deleted_at": {
+                    "auto_renew_type": {
+                        "type": "string"
+                    },
+                    "start_date_mode": {
+                        "type": "string"
+                    },
+                    "fixed_start_date": {
                         "type": [
                             "string",
                             "null"
                         ],
-                        "format": "date-time"
+                        "format": "date"
+                    },
+                    "original_price": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "discounts_enabled": {
+                        "type": "boolean"
+                    },
+                    "location_scope": {
+                        "type": "string"
+                    },
+                    "renewal_months": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
                     },
                     "formatted_price": {
                         "type": "string"
@@ -8051,33 +8039,33 @@
                 "required": [
                     "id",
                     "gym_id",
-                    "location_scope",
                     "name",
                     "description",
                     "price",
-                    "original_price",
-                    "discounts_enabled",
+                    "billing_cycle",
+                    "is_active",
+                    "commitment_months",
+                    "cancellation_period",
+                    "created_at",
+                    "updated_at",
+                    "deleted_at",
                     "setup_fee",
                     "trial_period_days",
                     "trial_price",
-                    "billing_cycle",
-                    "is_active",
-                    "is_free_trial_plan",
-                    "commitment_months",
-                    "cancellation_period",
-                    "cancellation_period_unit",
-                    "auto_renew_type",
-                    "renewal_months",
-                    "start_date_mode",
-                    "fixed_start_date",
                     "features",
                     "widget_display_options",
                     "sort_order",
                     "highlight",
                     "badge_text",
-                    "created_at",
-                    "updated_at",
-                    "deleted_at",
+                    "is_free_trial_plan",
+                    "cancellation_period_unit",
+                    "auto_renew_type",
+                    "start_date_mode",
+                    "fixed_start_date",
+                    "original_price",
+                    "discounts_enabled",
+                    "location_scope",
+                    "renewal_months",
                     "formatted_price",
                     "billing_cycle_text",
                     "cancellation_period_in_days",
