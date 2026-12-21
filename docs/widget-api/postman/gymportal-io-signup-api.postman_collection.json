@@ -193,6 +193,75 @@
           }
         },
         {
+          "name": "Checkout summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const summary = pm.response.json().data;",
+                  "pm.test('has contract start and total', () => {",
+                  "    pm.expect(summary.contract_start).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                  "    pm.expect(summary).to.have.property('free_period');",
+                  "    pm.expect(summary.total_over_term).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/checkout-summary?plan_id={{planId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checkout-summary"
+              ],
+              "query": [
+                {
+                  "key": "plan_id",
+                  "value": "{{planId}}"
+                }
+              ]
+            },
+            "description": "Contract overview for a sign-up today, as the checkout shows it: `contract_start`, `free_period`, term, notice period and the total over the initial term. Add `selected_addons[]=<id>` for optional add-ons. Uses the stored `planId`."
+          }
+        },
+        {
+          "name": "Form settings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('has birth date rules', () => pm.expect(pm.response.json().data.birth_date).to.have.all.keys('required', 'min_age', 'earliest', 'latest'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/form-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "form-settings"
+              ]
+            },
+            "description": "Rules of the sign-up form: whether the birth date is required and the range accepted (`earliest`, `latest`)."
+          }
+        },
+        {
           "name": "List plans (public key)",
           "event": [
             {

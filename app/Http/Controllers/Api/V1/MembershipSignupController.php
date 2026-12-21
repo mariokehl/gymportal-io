@@ -78,7 +78,76 @@ class MembershipSignupController extends Controller
             'sepa_mandate' => [
                 'creditor_name' => $this->catalog->mandateName($gym, $methods),
                 'creditor_identifier' => $gym->creditor_identifier,
-            ],
+            ] + $this->catalog->mandateText($this->catalog->mandateName($gym, $methods), $gym->creditor_identifier),
+        ]);
+    }
+
+    /**
+     * The contract overview for a sign-up today, as the checkout shows it:
+     * contract start, free period, term and renewal, notice period and the
+     * total cost over the initial term for the chosen add-ons.
+     *
+     * @param  Request  $request  Request with plan_id and optional selected_addons[]
+     * @return JsonResponse {success, data: contract overview}, 422 for an unknown plan
+     */
+    public function checkoutSummary(Request $request): JsonResponse
+    {
+        $gym = $this->gym($request);
+        $validated = $request->validate([
+            'plan_id' => 'required|integer',
+            'selected_addons' => 'sometimes|array',
+            'selected_addons.*' => 'integer',
+        ]);
+
+        // The same plans a contract may be concluded for (StoreWidgetContractRequest::plan()).
+        $plan = MembershipPlan::where('gym_id', $gym->id)
+            ->where('id', (int) $validated['plan_id'])
+            ->where('is_active', true)
+            ->sellable()
+            ->with(['addons' => fn ($query) => $query->where('is_active', true), 'discountPhases'])
+            ->first();
+        if (! $plan) {
+            return response()->json([
+                'success' => false,
+                'errors' => ['plan_id' => ['Dieser Tarif ist nicht buchbar.']],
+            ], 422);
+        }
+
+        $planData = $this->catalog->planData($plan);
+        $addons = $this->catalog->checkoutAddons($plan, $validated['selected_addons'] ?? []);
+        $start = $this->catalog->contractStart($plan, $gym);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'plan_id' => $plan->id,
+                'contract_start' => $start['contract_start']->format('Y-m-d'),
+                'free_period' => $start['free_period'] ? [
+                    'name' => $start['free_period']['name'],
+                    'start_date' => $start['free_period']['start_date']->format('Y-m-d'),
+                    'end_date' => $start['free_period']['end_date']->format('Y-m-d'),
+                ] : null,
+                'commitment_months' => $plan->commitment_months,
+                'auto_renew_type' => $plan->auto_renew_type,
+                'cancellation_period' => $plan->cancellation_period,
+                'cancellation_period_unit' => $plan->cancellation_period_unit,
+                'cancellation_to_month_end' => (bool) $gym->contracts_start_first_of_month,
+                'addons' => $addons,
+            ] + $this->catalog->contractTotals($planData, $addons),
+        ]);
+    }
+
+    /**
+     * Rules of the sign-up form that depend on the gym (birth date).
+     *
+     * @param  Request  $request  Request authenticated by WidgetAuthMiddleware
+     * @return JsonResponse {success, data: {birth_date: {required, min_age, earliest, latest}}}
+     */
+    public function formSettings(Request $request): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => $this->catalog->formSettings($this->gym($request)),
         ]);
     }
 

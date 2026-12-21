@@ -22,7 +22,7 @@ The API is versioned in the path. The embedded JavaScript widget uses its own, u
 
 | Endpoint | Secret key | Public key |
 | --- | --- | --- |
-| `GET /plans`, `/payment-methods`, `/legal-documents` | ✓ | ✓ (origin must be on the allowed list, if sent) |
+| `GET /plans`, `/payment-methods`, `/legal-documents`, `/checkout-summary`, `/form-settings` | ✓ | ✓ (origin must be on the allowed list, if sent) |
 | `POST /contracts` | ✓ | ✗ |
 
 Otherwise the response is `403 {"error": "secret_key_required"}`.
@@ -103,11 +103,17 @@ Sellable plans in the order configured in the widget settings, each with the sam
     { "key": "sepa_direct_debit", "name": "SEPA-Lastschrift", "description": "…", "type": "standard", "requires_iban": true, "mollie_method_id": null },
     { "key": "mollie_creditcard", "name": "Kreditkarte", "description": "Via Mollie", "type": "mollie", "requires_iban": false, "mollie_method_id": "creditcard" }
   ],
-  "sepa_mandate": { "creditor_name": "Studio GmbH", "creditor_identifier": "DE98ZZZ09999999999" }
+  "sepa_mandate": {
+    "creditor_name": "Studio GmbH",
+    "creditor_identifier": "DE98ZZZ09999999999",
+    "text": "Mit der Erteilung des SEPA-Lastschriftmandats ermächtigen Sie Studio GmbH, Gläubiger-ID DE98ZZZ09999999999, fällige Beiträge …",
+    "refund_notice": "Sie haben das Recht, innerhalb von acht Wochen …",
+    "acknowledgment": "Ich erteile hiermit das SEPA-Lastschriftmandat und stimme dem Einzug der Mitgliedschaftsbeiträge per Lastschrift zu."
+  }
 }
 ```
 
-Use `sepa_mandate` for the SEPA mandate text you show before the customer confirms the direct debit.
+`sepa_mandate` carries the creditor and the mandate wording of the embedded form (`text`, `refund_notice`, and `acknowledgment` as the label of the confirmation). Show them before the customer confirms the direct debit.
 
 ### `GET /legal-documents`
 
@@ -125,6 +131,50 @@ The legal texts a customer must see before concluding the contract, with the ver
 ```
 
 The gym maintains the versions in *Einstellungen → Rechtliche Dokumente*. Without a label, the version is `auto-<time of the last change, UTC>`. A text without a URL is returned with `url` and `version` set to `null`.
+
+### `GET /checkout-summary?plan_id=12&selected_addons[]=3`
+
+The contract overview for a sign-up today, as the checkout shows it. The start is computed the way the membership is created: a fixed start date still in the future wins; a gym whose contracts start on the first of a month puts a free period up to the end of the month before it; otherwise the contract starts today.
+
+```json
+{
+  "success": true,
+  "data": {
+    "plan_id": 12,
+    "contract_start": "2027-01-01",
+    "free_period": { "name": "Gratis-Testzeitraum", "start_date": "2026-12-18", "end_date": "2026-12-31" },
+    "commitment_months": 12,
+    "auto_renew_type": "monthly",
+    "cancellation_period": 1,
+    "cancellation_period_unit": "months",
+    "cancellation_to_month_end": true,
+    "addons": [{ "name": "Sauna", "price": 9.9, "mode": "optional", "billing_type": "recurring", "is_recurring": true, "description": "…", "shows_weekly_price": false, "weekly_price": 2.28 }],
+    "contract_total": 497.8,
+    "addons_total": 118.8,
+    "total_over_term": 616.6
+  }
+}
+```
+
+- `free_period` is `null` without a free period (fixed start, first of the month, or the gym setting is off).
+- `addons` are the included add-ons plus the selected optional ones; ids that are not optional for the plan are ignored.
+- `total_over_term` is `contract_total` (contributions and activation fee) plus `addons_total` (recurring add-ons for every month of the initial term, one-time add-ons once).
+- An unknown plan, or one of another gym, gives `422` with `errors.plan_id`.
+
+### `GET /form-settings`
+
+Rules of the sign-up form that depend on the gym.
+
+```json
+{
+  "success": true,
+  "data": {
+    "birth_date": { "required": true, "min_age": 18, "earliest": "1926-12-18", "latest": "2008-12-18" }
+  }
+}
+```
+
+`POST /contracts` rejects a birth date outside `earliest` and `latest`, and a missing one when `required` is true.
 
 ### `POST /contracts` (secret key)
 
