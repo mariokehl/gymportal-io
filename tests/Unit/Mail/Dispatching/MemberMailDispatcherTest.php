@@ -26,7 +26,7 @@ class MemberMailDispatcherTest extends TestCase
 
     private function makeMember(int $id = 42, ?string $email = 'real@example.com'): Member
     {
-        $member = new Member();
+        $member = new Member;
         $member->id = $id;
         $member->email = $email;
 
@@ -44,11 +44,11 @@ class MemberMailDispatcherTest extends TestCase
         Mail::fake();
 
         $dispatcher = $this->makeDispatcher([
-            new MissingEmailPolicy(),
-            new SyntheticEmailPolicy(),
+            new MissingEmailPolicy,
+            new SyntheticEmailPolicy,
         ]);
 
-        $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail());
+        $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail);
 
         $this->assertTrue($result->wasSent());
         Mail::assertSent(DummyMemberMail::class, 1);
@@ -63,13 +63,13 @@ class MemberMailDispatcherTest extends TestCase
         Mail::fake();
 
         $dispatcher = $this->makeDispatcher([
-            new MissingEmailPolicy(),
-            new SyntheticEmailPolicy(),
+            new MissingEmailPolicy,
+            new SyntheticEmailPolicy,
         ]);
 
         $member = $this->makeMember(email: null);
 
-        $result = $dispatcher->sendToMember($member, new DummyMemberMail());
+        $result = $dispatcher->sendToMember($member, new DummyMemberMail);
 
         $this->assertTrue($result->wasSkipped());
         Mail::assertNothingSent();
@@ -81,13 +81,13 @@ class MemberMailDispatcherTest extends TestCase
         Mail::fake();
 
         $dispatcher = $this->makeDispatcher([
-            new MissingEmailPolicy(),
-            new SyntheticEmailPolicy(),
+            new MissingEmailPolicy,
+            new SyntheticEmailPolicy,
         ]);
 
         $member = $this->makeMember(email: 'uuid@import.local');
 
-        $result = $dispatcher->sendToMember($member, new DummyMemberMail());
+        $result = $dispatcher->sendToMember($member, new DummyMemberMail);
 
         $this->assertTrue($result->wasSkipped());
         $this->assertSame('MEMBER_SYNTHETIC_EMAIL', $result->errorCode);
@@ -109,7 +109,7 @@ class MemberMailDispatcherTest extends TestCase
 
         $member = $this->makeMember(email: 'synthetic@import.local');
 
-        $result = $dispatcher->sendToMember($member, new DummyMemberMail());
+        $result = $dispatcher->sendToMember($member, new DummyMemberMail);
 
         $this->assertTrue($result->wasSkipped());
         Mail::assertNothingSent();
@@ -135,7 +135,7 @@ class MemberMailDispatcherTest extends TestCase
 
         $dispatcher = $this->makeDispatcher([$denying, $afterDeny]);
 
-        $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail());
+        $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail);
 
         $this->assertTrue($result->wasSkipped());
         $this->assertSame('blocked for testing', $result->reason);
@@ -150,7 +150,8 @@ class MemberMailDispatcherTest extends TestCase
         // kann das Verhalten erweitern. Proof-of-Concept für Offen/Geschlossen.
         Mail::fake();
 
-        $customPolicy = new class () implements MemberMailPolicy {
+        $customPolicy = new class implements MemberMailPolicy
+        {
             public function name(): string
             {
                 return 'vip_only';
@@ -168,11 +169,11 @@ class MemberMailDispatcherTest extends TestCase
 
         $vip = $this->makeDispatcher([$customPolicy])->sendToMember(
             $this->makeMember(id: 1),
-            new DummyMemberMail(),
+            new DummyMemberMail,
         );
         $nonVip = $dispatcher->sendToMember(
             $this->makeMember(id: 2),
-            new DummyMemberMail(),
+            new DummyMemberMail,
         );
 
         $this->assertTrue($vip->wasSent());
@@ -194,9 +195,9 @@ class MemberMailDispatcherTest extends TestCase
 
         Mail::swap($mailer);
 
-        $dispatcher = $this->makeDispatcher([new MissingEmailPolicy(), new SyntheticEmailPolicy()]);
+        $dispatcher = $this->makeDispatcher([new MissingEmailPolicy, new SyntheticEmailPolicy]);
 
-        $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail());
+        $result = $dispatcher->sendToMember($this->makeMember(), new DummyMemberMail);
 
         $this->assertTrue($result->hasFailed());
         $this->assertSame('SMTP down', $result->reason);
@@ -208,20 +209,20 @@ class MemberMailDispatcherTest extends TestCase
         Mail::fake();
 
         $dispatcher = $this->makeDispatcher([
-            new MissingEmailPolicy(),
-            new SyntheticEmailPolicy(),
+            new MissingEmailPolicy,
+            new SyntheticEmailPolicy,
         ]);
 
         $result = $dispatcher->sendToAddress(
             $this->makeMember(),
-            new DummyMemberMail(),
+            new DummyMemberMail,
             'override@example.com',
         );
 
         $this->assertTrue($result->wasSent());
         Mail::assertSent(DummyMemberMail::class, function ($mail) {
             return $mail->hasTo('override@example.com')
-                && !$mail->hasTo('real@example.com');
+                && ! $mail->hasTo('real@example.com');
         });
     }
 
@@ -231,13 +232,13 @@ class MemberMailDispatcherTest extends TestCase
         Mail::fake();
 
         $dispatcher = $this->makeDispatcher([
-            new MissingEmailPolicy(),
-            new SyntheticEmailPolicy(),
+            new MissingEmailPolicy,
+            new SyntheticEmailPolicy,
         ]);
 
         $result = $dispatcher->sendToAddress(
             $this->makeMember(),
-            new DummyMemberMail(),
+            new DummyMemberMail,
             null,
         );
 
@@ -252,13 +253,13 @@ class MemberMailDispatcherTest extends TestCase
         Mail::fake();
 
         $dispatcher = $this->makeDispatcher([
-            new MissingEmailPolicy(),
-            new SyntheticEmailPolicy(),
+            new MissingEmailPolicy,
+            new SyntheticEmailPolicy,
         ]);
 
         $result = $dispatcher->sendToAddress(
             $this->makeMember(email: 'real@example.com'),
-            new DummyMemberMail(),
+            new DummyMemberMail,
             'synthetic@import.local',
         );
 
