@@ -83,7 +83,7 @@ class GymController extends Controller
             ->first();
 
         if (! $gym) {
-            return response()->json(['error' => 'Gym not found'], 404);
+            return response()->json(['error' => 'Gym nicht gefunden'], 404);
         }
 
         return response()->json($gym->pwa_manifest)
@@ -131,13 +131,13 @@ class GymController extends Controller
         $gym = Gym::where('slug', $slug)->pwaEnabled()->first();
 
         if (! $gym) {
-            return response()->json(['error' => 'Gym not found'], 404);
+            return response()->json(['error' => 'Gym nicht gefunden'], 404);
         }
 
         // Return sibling gyms without exposing owner_id in the API
         $relatedGyms = Gym::where('owner_id', $gym->owner_id)
             ->pwaEnabled()
-            ->select('id', 'name', 'slug', 'address', 'postal_code', 'city', 'pwa_logo_url', 'logo_path', 'primary_color')
+            ->select('id', 'name', 'slug', 'address', 'postal_code', 'city', 'website', 'pwa_logo_url', 'logo_path', 'primary_color')
             ->orderBy('name')
             ->get()
             ->map(function ($gym) {
