@@ -3,6 +3,7 @@
 namespace Tests\Feature\Pwa;
 
 use App\Models\Gym;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -57,7 +58,7 @@ class GymControllerTest extends TestCase
             'slug' => 'test-studio',
         ]);
 
-        $this->getJson('/api/pwa/gyms/' . $gym->slug)
+        $this->getJson('/api/pwa/gyms/'.$gym->slug)
             ->assertOk()
             ->assertJsonStructure([
                 'success',
@@ -80,7 +81,7 @@ class GymControllerTest extends TestCase
     {
         $gym = Gym::factory()->pwaDisabled()->create();
 
-        $this->getJson('/api/pwa/gyms/' . $gym->slug)
+        $this->getJson('/api/pwa/gyms/'.$gym->slug)
             ->assertStatus(404)
             ->assertJson(['error_code' => 'GYM_NOT_FOUND']);
     }
@@ -94,7 +95,7 @@ class GymControllerTest extends TestCase
     {
         $gym = Gym::factory()->create(['primary_color' => '#123456']);
 
-        $this->getJson('/api/pwa/gyms/' . $gym->slug . '/theme')
+        $this->getJson('/api/pwa/gyms/'.$gym->slug.'/theme')
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.primary_color', '#123456');
@@ -117,7 +118,7 @@ class GymControllerTest extends TestCase
     {
         $gym = Gym::factory()->create();
 
-        $this->getJson('/api/pwa/gyms/' . $gym->slug . '/manifest')
+        $this->getJson('/api/pwa/gyms/'.$gym->slug.'/manifest')
             ->assertOk()
             ->assertHeader('Content-Type', 'application/manifest+json');
     }
@@ -127,7 +128,7 @@ class GymControllerTest extends TestCase
     {
         $this->getJson('/api/pwa/gyms/missing/manifest')
             ->assertStatus(404)
-            ->assertJson(['error' => 'Gym not found']);
+            ->assertJson(['error' => 'Gym nicht gefunden']);
     }
 
     // ------------------------------------------------------------------
@@ -137,13 +138,13 @@ class GymControllerTest extends TestCase
     #[Test]
     public function related_returns_sibling_gyms_with_same_owner(): void
     {
-        $owner = \App\Models\User::factory()->create();
+        $owner = User::factory()->create();
         $primary = Gym::factory()->create(['owner_id' => $owner->id]);
         Gym::factory()->count(2)->create(['owner_id' => $owner->id]);
         // Different owner - must not appear
         Gym::factory()->create();
 
-        $response = $this->getJson('/api/pwa/gyms/' . $primary->slug . '/related')
+        $response = $this->getJson('/api/pwa/gyms/'.$primary->slug.'/related')
             ->assertOk()
             ->assertJsonStructure([
                 'success',
@@ -157,14 +158,28 @@ class GymControllerTest extends TestCase
     #[Test]
     public function related_excludes_pwa_disabled_siblings(): void
     {
-        $owner = \App\Models\User::factory()->create();
+        $owner = User::factory()->create();
         $primary = Gym::factory()->create(['owner_id' => $owner->id]);
         Gym::factory()->create(['owner_id' => $owner->id]);
         Gym::factory()->pwaDisabled()->create(['owner_id' => $owner->id]);
 
-        $this->getJson('/api/pwa/gyms/' . $primary->slug . '/related')
+        $this->getJson('/api/pwa/gyms/'.$primary->slug.'/related')
             ->assertOk()
             ->assertJsonCount(2, 'data');
+    }
+
+    #[Test]
+    public function related_returns_the_website_of_each_gym(): void
+    {
+        $owner = User::factory()->create();
+        $primary = Gym::factory()->create([
+            'owner_id' => $owner->id,
+            'website' => 'https://example.com',
+        ]);
+
+        $this->getJson('/api/pwa/gyms/'.$primary->slug.'/related')
+            ->assertOk()
+            ->assertJsonPath('data.0.website', 'https://example.com');
     }
 
     #[Test]
@@ -172,6 +187,6 @@ class GymControllerTest extends TestCase
     {
         $this->getJson('/api/pwa/gyms/missing/related')
             ->assertStatus(404)
-            ->assertJson(['error' => 'Gym not found']);
+            ->assertJson(['error' => 'Gym nicht gefunden']);
     }
 }
