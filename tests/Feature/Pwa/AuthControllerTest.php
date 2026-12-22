@@ -32,6 +32,17 @@ class AuthControllerTest extends TestCase
         RateLimiter::clear('login-code:127.0.0.1:test@example.com');
     }
 
+    /**
+     * The answer for unknown or ineligible accounts: the same as for a sent
+     * code, but no code is created and no mail goes out.
+     */
+    private function assertAnsweredAsSentWithoutCode($response): void
+    {
+        $response->assertOk()->assertJson(['success' => true]);
+        $this->assertDatabaseCount('login_codes', 0);
+        Mail::assertNothingSent();
+    }
+
     private function createGymWithMember(array $gymOverrides = [], array $memberOverrides = []): array
     {
         $gym = Gym::factory()->create($gymOverrides);
@@ -109,29 +120,25 @@ class AuthControllerTest extends TestCase
     }
 
     #[Test]
-    public function send_login_code_returns_404_for_unknown_member(): void
+    public function send_login_code_does_not_reveal_unknown_member(): void
     {
         $gym = Gym::factory()->create();
 
-        $this->postJson('/api/pwa/auth/send-code', [
+        $this->assertAnsweredAsSentWithoutCode($this->postJson('/api/pwa/auth/send-code', [
             'email' => 'nobody@example.com',
             'gym_slug' => $gym->slug,
-        ])
-            ->assertStatus(404)
-            ->assertJson(['error_code' => 'MEMBER_NOT_FOUND']);
+        ]));
     }
 
     #[Test]
-    public function send_login_code_returns_403_for_inactive_member(): void
+    public function send_login_code_does_not_reveal_inactive_member(): void
     {
         [$gym, $member] = $this->createGymWithMember([], ['status' => 'inactive']);
 
-        $this->postJson('/api/pwa/auth/send-code', [
+        $this->assertAnsweredAsSentWithoutCode($this->postJson('/api/pwa/auth/send-code', [
             'email' => $member->email,
             'gym_slug' => $gym->slug,
-        ])
-            ->assertStatus(403)
-            ->assertJson(['error_code' => 'MEMBER_INACTIVE']);
+        ]));
     }
 
     #[Test]
@@ -243,9 +250,9 @@ class AuthControllerTest extends TestCase
         [$gym] = $this->createGymWithMember();
         $payload = ['email' => 'unknown@example.com', 'gym_slug' => $gym->slug];
 
-        // Three not-found attempts
+        // Three not-found attempts, answered like a sent code
         for ($i = 0; $i < 3; $i++) {
-            $this->postJson('/api/pwa/auth/send-code', $payload)->assertStatus(404);
+            $this->postJson('/api/pwa/auth/send-code', $payload)->assertOk();
         }
 
         $this->postJson('/api/pwa/auth/send-code', $payload)
@@ -274,7 +281,7 @@ class AuthControllerTest extends TestCase
     }
 
     #[Test]
-    public function verify_code_returns_404_for_unknown_member(): void
+    public function verify_code_answers_unknown_member_like_a_wrong_code(): void
     {
         $gym = Gym::factory()->create();
 
@@ -283,8 +290,8 @@ class AuthControllerTest extends TestCase
             'code' => '123456',
             'gym_slug' => $gym->slug,
         ])
-            ->assertStatus(404)
-            ->assertJson(['error_code' => 'MEMBER_NOT_FOUND']);
+            ->assertStatus(422)
+            ->assertJson(['error_code' => 'INVALID_CODE']);
     }
 
     #[Test]
@@ -449,7 +456,7 @@ class AuthControllerTest extends TestCase
         $plain = $member->createToken('test', ['member-pwa', 'full'])->plainTextToken;
         [$tokenId] = explode('|', $plain, 2);
 
-        $this->withHeader('Authorization', 'Bearer ' . $plain)
+        $this->withHeader('Authorization', 'Bearer '.$plain)
             ->postJson('/api/pwa/member/logout')
             ->assertOk()
             ->assertJson(['success' => true]);
@@ -528,7 +535,7 @@ class AuthControllerTest extends TestCase
         $anonPlain = $member->createToken('anon', ['member-pwa', 'anonymous'])->plainTextToken;
         [$anonId] = explode('|', $anonPlain, 2);
 
-        $response = $this->withHeader('Authorization', 'Bearer ' . $anonPlain)
+        $response = $this->withHeader('Authorization', 'Bearer '.$anonPlain)
             ->postJson('/api/pwa/member/upgrade-session', [
                 'code' => $loginCode->code,
                 'gym_slug' => $gym->slug,
@@ -546,7 +553,7 @@ class AuthControllerTest extends TestCase
         [$gym, $member] = $this->createGymWithMember();
         $anonToken = $member->createToken('anon', ['member-pwa', 'anonymous'])->plainTextToken;
 
-        $this->withHeader('Authorization', 'Bearer ' . $anonToken)
+        $this->withHeader('Authorization', 'Bearer '.$anonToken)
             ->postJson('/api/pwa/member/upgrade-session', [
                 'code' => '000000',
                 'gym_slug' => $gym->slug,
@@ -562,7 +569,7 @@ class AuthControllerTest extends TestCase
         $otherGym = Gym::factory()->create();
         $anonToken = $member->createToken('anon', ['member-pwa', 'anonymous'])->plainTextToken;
 
-        $this->withHeader('Authorization', 'Bearer ' . $anonToken)
+        $this->withHeader('Authorization', 'Bearer '.$anonToken)
             ->postJson('/api/pwa/member/upgrade-session', [
                 'code' => '123456',
                 'gym_slug' => $otherGym->slug,
@@ -613,12 +620,10 @@ class AuthControllerTest extends TestCase
     {
         [$entryGym, , $member] = $this->createSiblingGymsWithMember();
 
-        $this->postJson('/api/pwa/auth/send-code', [
+        $this->assertAnsweredAsSentWithoutCode($this->postJson('/api/pwa/auth/send-code', [
             'email' => $member->email,
             'gym_slug' => $entryGym->slug,
-        ], ['X-Client-Type' => 'pwa'])
-            ->assertStatus(404)
-            ->assertJson(['error_code' => 'MEMBER_NOT_FOUND']);
+        ], ['X-Client-Type' => 'pwa']));
     }
 
     #[Test]
@@ -627,12 +632,10 @@ class AuthControllerTest extends TestCase
         $entryGym = Gym::factory()->create();
         [, $member] = $this->createGymWithMember();
 
-        $this->postJson('/api/pwa/auth/send-code', [
+        $this->assertAnsweredAsSentWithoutCode($this->postJson('/api/pwa/auth/send-code', [
             'email' => $member->email,
             'gym_slug' => $entryGym->slug,
-        ], self::CROSS_LOCATION_APP_HEADERS)
-            ->assertStatus(404)
-            ->assertJson(['error_code' => 'MEMBER_NOT_FOUND']);
+        ], self::CROSS_LOCATION_APP_HEADERS));
     }
 
     #[Test]
@@ -646,12 +649,10 @@ class AuthControllerTest extends TestCase
             'status' => 'active',
         ]);
 
-        $this->postJson('/api/pwa/auth/send-code', [
+        $this->assertAnsweredAsSentWithoutCode($this->postJson('/api/pwa/auth/send-code', [
             'email' => 'test@example.com',
             'gym_slug' => $entryGym->slug,
-        ], self::CROSS_LOCATION_APP_HEADERS)
-            ->assertStatus(404)
-            ->assertJson(['error_code' => 'MEMBER_NOT_FOUND']);
+        ], self::CROSS_LOCATION_APP_HEADERS));
     }
 
     #[Test]
@@ -756,7 +757,7 @@ class AuthControllerTest extends TestCase
         $anonToken = $member->createToken('anon', ['member-pwa', 'anonymous'])->plainTextToken;
 
         $this->withHeaders([
-            'Authorization' => 'Bearer ' . $anonToken,
+            'Authorization' => 'Bearer '.$anonToken,
             ...self::CROSS_LOCATION_APP_HEADERS,
         ])
             ->postJson('/api/pwa/member/upgrade-session', [
@@ -775,7 +776,7 @@ class AuthControllerTest extends TestCase
         $anonToken = $member->createToken('anon', ['member-pwa', 'anonymous'])->plainTextToken;
 
         $this->withHeaders([
-            'Authorization' => 'Bearer ' . $anonToken,
+            'Authorization' => 'Bearer '.$anonToken,
             'X-Client-Type' => 'pwa',
         ])
             ->postJson('/api/pwa/member/upgrade-session', [
@@ -801,12 +802,10 @@ class AuthControllerTest extends TestCase
     {
         [$entryGym, , $member] = $this->createSiblingGymsWithMember();
 
-        $this->postJson('/api/pwa/auth/send-code', [
+        $this->assertAnsweredAsSentWithoutCode($this->postJson('/api/pwa/auth/send-code', [
             'email' => $member->email,
             'gym_slug' => $entryGym->slug,
-        ], ['X-Client-Type' => 'branded-app', ...$versionHeader])
-            ->assertStatus(404)
-            ->assertJson(['error_code' => 'MEMBER_NOT_FOUND']);
+        ], ['X-Client-Type' => 'branded-app', ...$versionHeader]));
     }
 
     #[Test]
@@ -830,7 +829,7 @@ class AuthControllerTest extends TestCase
         $anonToken = $member->createToken('anon', ['member-pwa', 'anonymous'])->plainTextToken;
 
         $this->withHeaders([
-            'Authorization' => 'Bearer ' . $anonToken,
+            'Authorization' => 'Bearer '.$anonToken,
             'X-Client-Type' => 'branded-app',
             'X-App-Version' => '1.0.1',
         ])

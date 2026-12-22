@@ -44,6 +44,8 @@
         "/pwa/auth/send-code": {
             "post": {
                 "operationId": "auth.sendLoginCode",
+                "description": "Validates the email address and gym slug, resolves the gym within the\nsubclass's gym filter scope and looks up the member via findMembers()\n(in that gym only, unless a subclass widens the search). Requests are\nrate limited per IP and email address (3 attempts per\nminute). To prevent account enumeration, unknown and ineligible\naccounts receive the same response as a successfully sent code.\nSubclasses can intercept the flow via beforeSendLoginCode() before\nthe code is created and mailed; a JSON response from that hook is\nreturned as is.",
+                "summary": "Request a one-time login code for a member of the given gym",
                 "tags": [
                     "Auth"
                 ],
@@ -90,6 +92,8 @@
         "/pwa/auth/verify-code": {
             "post": {
                 "operationId": "auth.verifyCode",
+                "description": "Validates the email address, the six-character code and the gym slug,\nresolves the gym within the subclass's gym filter scope and looks up\nthe member via findMembers(); when several accounts match, the one\nwith the most recently issued code is checked. Failed attempts are rate limited per IP\nand email address (5 attempts per minute); the limit is cleared after\na successful login. An unknown email address gets the same answer as\na wrong code, so the endpoint cannot be used to find out who has an\naccount. The code check runs through verifyLoginCode(), which\nsubclasses can override (e.g. for static codes).\n\nOn success, a Sanctum token with the abilities [tokenScope(), 'full']\nand the expiration from tokenExpiration() is created, then the\nafterVerifyCode() hook runs (e.g. for device registration).",
+                "summary": "Verify a login code and issue a full-session API token",
                 "tags": [
                     "Auth"
                 ],
@@ -881,6 +885,8 @@
         "/guests/auth/send-code": {
             "post": {
                 "operationId": "guestAuth.sendLoginCode",
+                "description": "Validates the email address and gym slug, resolves the gym within the\nsubclass's gym filter scope and looks up the member via findMembers()\n(in that gym only, unless a subclass widens the search). Requests are\nrate limited per IP and email address (3 attempts per\nminute). To prevent account enumeration, unknown and ineligible\naccounts receive the same response as a successfully sent code.\nSubclasses can intercept the flow via beforeSendLoginCode() before\nthe code is created and mailed; a JSON response from that hook is\nreturned as is.",
+                "summary": "Request a one-time login code for a member of the given gym",
                 "tags": [
                     "GuestAuth"
                 ],
@@ -946,6 +952,8 @@
         "/guests/auth/verify-code": {
             "post": {
                 "operationId": "guestAuth.verifyCode",
+                "description": "Validates the email address, the six-character code and the gym slug,\nresolves the gym within the subclass's gym filter scope and looks up\nthe member via findMembers(); when several accounts match, the one\nwith the most recently issued code is checked. Failed attempts are rate limited per IP\nand email address (5 attempts per minute); the limit is cleared after\na successful login. An unknown email address gets the same answer as\na wrong code, so the endpoint cannot be used to find out who has an\naccount. The code check runs through verifyLoginCode(), which\nsubclasses can override (e.g. for static codes).\n\nOn success, a Sanctum token with the abilities [tokenScope(), 'full']\nand the expiration from tokenExpiration() is created, then the\nafterVerifyCode() hook runs (e.g. for device registration).",
+                "summary": "Verify a login code and issue a full-session API token",
                 "tags": [
                     "GuestAuth"
                 ],

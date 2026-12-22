@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers\Pwa;
+namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Mail\Dispatching\MemberMailDispatcher;
@@ -11,10 +11,11 @@ use App\Models\Member;
 use App\Services\LoginCodeVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
-abstract class PwaAuthController extends Controller
+abstract class AbstractAuthController extends Controller
 {
     /**
      * Token scope prefix, e.g. 'member-pwa' or 'guest-pwa'.
@@ -46,6 +47,27 @@ abstract class PwaAuthController extends Controller
      */
     abstract protected function rateLimitPrefix(): string;
 
+    /**
+     * Request a one-time login code for a member of the given gym.
+     *
+     * Validates the email address and gym slug, resolves the gym within the
+     * subclass's gym filter scope and looks up the member via findMembers()
+     * (in that gym only, unless a subclass widens the search). Requests are
+     * rate limited per IP and email address (3 attempts per
+     * minute). To prevent account enumeration, unknown and ineligible
+     * accounts receive the same response as a successfully sent code.
+     * Subclasses can intercept the flow via beforeSendLoginCode() before
+     * the code is created and mailed; a JSON response from that hook is
+     * returned as is.
+     *
+     * @return JsonResponse 200 with the generic "code sent" answer and the
+     *                      code lifetime in seconds; 404 if the gym is not
+     *                      found or access is disabled; 422 if the member
+     *                      has no email address; 429 if rate limited;
+     *                      500 if the email could not be sent; or any
+     *                      response returned by resolveGymOrFail() or
+     *                      beforeSendLoginCode()
+     */
     public function sendLoginCode(Request $request): JsonResponse
     {
         $request->validate([
@@ -65,7 +87,7 @@ abstract class PwaAuthController extends Controller
             return $gym;
         }
 
-        $member = $this->findMember($email, $gym);
+        $member = $this->findMembers($request, $email, $gym)->first();
 
         // Unknown and ineligible accounts get the same answer as a sent code,
         // so the endpoint cannot be used to find out who has an account.
@@ -74,6 +96,9 @@ abstract class PwaAuthController extends Controller
 
             return $this->codeSentResponse();
         }
+
+        // The member may belong to another location of the same owner.
+        $gym = $member->gym;
 
         // Hook for subclass-specific pre-send checks (e.g. static codes, device limits)
         $preCheck = $this->beforeSendLoginCode($request, $member, $gym);
@@ -84,6 +109,30 @@ abstract class PwaAuthController extends Controller
         return $this->createAndSendCode($member, $gym, $key, $request);
     }
 
+    /**
+     * Verify a login code and issue a full-session API token.
+     *
+     * Validates the email address, the six-character code and the gym slug,
+     * resolves the gym within the subclass's gym filter scope and looks up
+     * the member via findMembers(); when several accounts match, the one
+     * with the most recently issued code is checked. Failed attempts are rate limited per IP
+     * and email address (5 attempts per minute); the limit is cleared after
+     * a successful login. An unknown email address gets the same answer as
+     * a wrong code, so the endpoint cannot be used to find out who has an
+     * account. The code check runs through verifyLoginCode(), which
+     * subclasses can override (e.g. for static codes).
+     *
+     * On success, a Sanctum token with the abilities [tokenScope(), 'full']
+     * and the expiration from tokenExpiration() is created, then the
+     * afterVerifyCode() hook runs (e.g. for device registration).
+     *
+     * @return JsonResponse 200 with the plain-text token, token type and the
+     *                      member and gym data; 404 if the gym is not found
+     *                      or access is disabled; 422 if the code is invalid
+     *                      or expired or the member is unknown; 429 if rate
+     *                      limited; or any error response returned by
+     *                      resolveGymOrFail() or verifyLoginCode()
+     */
     public function verifyCode(Request $request): JsonResponse
     {
         $request->validate([
@@ -108,7 +157,10 @@ abstract class PwaAuthController extends Controller
             return $gym;
         }
 
-        $member = $this->findMember($email, $gym);
+        /** @var Member|null $member */
+        $member = app(LoginCodeVerifier::class)->accountWithPendingCode(
+            $this->findMembers($request, $email, $gym)
+        );
 
         // Same answer as a wrong code, so an unknown address is not revealed.
         if (! $member) {
@@ -116,6 +168,9 @@ abstract class PwaAuthController extends Controller
 
             return $this->invalidCodeResponse();
         }
+
+        // The member may belong to another location of the same owner.
+        $gym = $member->gym;
 
         // Verify the code (subclass can override for static codes etc.)
         $codeResult = $this->verifyLoginCode($request, $member);
@@ -182,6 +237,21 @@ abstract class PwaAuthController extends Controller
         }
 
         return $gym;
+    }
+
+    /**
+     * Accounts that may log in with this email address, best match first.
+     * Searches the requested gym only; a subclass may widen the search to
+     * other gyms of the same owner, never beyond.
+     *
+     * @return Collection<int, Member>
+     */
+    protected function findMembers(Request $request, string $email, Gym $gym): Collection
+    {
+        return Member::whereRaw('LOWER(email) = ?', [$email])
+            ->where('gym_id', $gym->id)
+            ->limit(1)
+            ->get();
     }
 
     protected function findMember(string $email, Gym $gym): ?Member
