@@ -21,19 +21,34 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * Endpoints for the logged-in member in the member PWA and the branded app.
+ *
+ * All endpoints need a member token. Reading endpoints also accept an
+ * anonymous session (a member who linked a contract without verifying the
+ * login code); changing endpoints and the QR code need a full session.
+ */
 class MemberController extends Controller
 {
+    /**
+     * Get the profile of the logged-in member.
+     *
+     * With a full session it returns the complete profile, including phone,
+     * address and birth date. With an anonymous session these fields are
+     * returned masked (`*_masked`), `is_verified` is `false` and
+     * `qr_code_enabled` is always `false`.
+     */
     public function profile(): JsonResponse
     {
         /** @var Member $member */
         $member = request()->user();
         $token = $member->currentAccessToken();
 
-        // Check if token is anonymous or full
+        // A token with the 'full' ability belongs to a verified session
         $isVerified = $token && $token->can('full');
 
         if ($isVerified) {
-            // Full session - return all data
+            // Full session: return all data
             return response()->json([
                 'success' => true,
                 'data' => [
@@ -63,7 +78,7 @@ class MemberController extends Controller
             ]);
         }
 
-        // Anonymous session - return masked data
+        // Anonymous session: return masked data
         return response()->json([
             'success' => true,
             'data' => [
@@ -91,6 +106,13 @@ class MemberController extends Controller
         ]);
     }
 
+    /**
+     * Update the contact details of the logged-in member.
+     *
+     * Only phone, address, postal code and city can be changed; omitted
+     * fields stay as they are. Returns the updated member. Needs a full
+     * session.
+     */
     public function updateProfile(UpdateProfileRequest $request): JsonResponse
     {
         $member = request()->user();
@@ -103,6 +125,11 @@ class MemberController extends Controller
         ]);
     }
 
+    /**
+     * Get the active membership of the logged-in member.
+     *
+     * Returns the membership that is active today, or `null` if there is none.
+     */
     public function contract(): JsonResponse
     {
         $member = request()->user();
@@ -115,8 +142,12 @@ class MemberController extends Controller
     }
 
     /**
-     * Gibt eine Übersicht aller Mitgliedschaften zurück
-     * (aktuelle, gratis und bezahlte Mitgliedschaften)
+     * List the memberships of the logged-in member.
+     *
+     * Returns the current membership and all other memberships, split into
+     * free trials and paid memberships. Each membership carries its plan and
+     * the withdrawal details under § 356a BGB (eligibility, deadline,
+     * withdrawal date).
      */
     public function memberships(): JsonResponse
     {
@@ -135,7 +166,7 @@ class MemberController extends Controller
     }
 
     /**
-     * Formatiert eine Mitgliedschaft für die API-Antwort
+     * Format a membership for the API response.
      */
     private function formatMembership(Membership $membership): array
     {
@@ -148,7 +179,7 @@ class MemberController extends Controller
             'cancellation_date' => $membership->cancellation_date?->format('Y-m-d'),
             'is_free_trial' => (bool) $membership->is_free_trial,
             'plan' => $membership->is_free_trial ? null : $membership->membershipPlan,
-            // Widerrufs-Informationen (gemäß § 356a BGB)
+            // Withdrawal details (§ 356a BGB)
             'withdrawal_eligible' => (bool) $membership->withdrawal_eligible,
             'withdrawal_deadline' => $membership->withdrawal_deadline,
             'contract_start_date' => $membership->contract_start_date,
@@ -157,6 +188,13 @@ class MemberController extends Controller
         ];
     }
 
+    /**
+     * Update the payment details of the logged-in member.
+     *
+     * Accepts the payment method and, for SEPA, the IBAN and account holder.
+     * The member has no contract record these details could be stored on, so
+     * nothing is changed and `data` is always `null`. Needs a full session.
+     */
     public function updateContract(Request $request): JsonResponse
     {
         $request->validate([
@@ -181,6 +219,16 @@ class MemberController extends Controller
         ]);
     }
 
+    /**
+     * Cancel the membership of the logged-in member.
+     *
+     * Cancels the paid membership: the active one, or the paid membership
+     * linked to an active free trial. The cancellation is always accepted and
+     * takes effect at the next possible date; booked add-ons end with it. The
+     * member gets a confirmation email. Responds with 404 if the member has
+     * no active membership and with 422 if there is no paid membership to
+     * cancel. Needs a full session.
+     */
     public function cancelContract(MemberMailDispatcher $mailDispatcher, MembershipService $membershipService): JsonResponse
     {
         /** @var Member $member */
@@ -195,9 +243,8 @@ class MemberController extends Controller
             ], 404);
         }
 
-        // Gekündigt wird immer die bezahlte Mitgliedschaft
-        // Bei Free-Trial: verlinkte bezahlte Mitgliedschaft ermitteln
-        // Bei bezahlter Mitgliedschaft: direkt diese kündigen
+        // Always cancel the paid membership: for a free trial its linked paid
+        // membership, otherwise the active membership itself
         /** @var Membership|null $membership */
         $membership = $activeMembership->is_free_trial
             ? $activeMembership->linkedPaidMembership
@@ -243,16 +290,19 @@ class MemberController extends Controller
     }
 
     /**
-     * Vertrag widerrufen gemäß § 356a BGB
+     * Withdraw from a membership under § 356a BGB.
      *
-     * Zweistufiges Verfahren:
-     * Stufe 1: Frontend zeigt Info-Dialog mit "Weiter"-Button
-     * Stufe 2: Frontend zeigt Bestätigungs-Dialog, dieser Endpoint wird aufgerufen
+     * The app shows an information dialog first and calls this endpoint only
+     * after the member confirmed the withdrawal in a second dialog. The
+     * withdrawal period is 14 days from the conclusion of the contract. The
+     * receipt is confirmed by email, to `confirmation_email` or else to the
+     * member's email address. No reason may be asked for.
      *
-     * Gemäß § 356a BGB:
-     * - Widerrufsfrist: 14 Tage ab Vertragsabschluss
-     * - Eingangsbestätigung auf dauerhaftem Datenträger (E-Mail)
-     * - Widerrufsgrund darf NICHT abgefragt werden
+     * Returns the withdrawal date, the confirmation address and the refund
+     * amount, if any, with the date the refund is expected. Responds with 404
+     * if the membership does not belong to the member, with 422 if it can no
+     * longer be withdrawn and with 500 if the withdrawal failed. Needs a full
+     * session.
      */
     public function withdrawContract(
         WithdrawContractRequest $request,
@@ -272,7 +322,7 @@ class MemberController extends Controller
             ], 404);
         }
 
-        // Prüfen ob Widerruf möglich ist
+        // Check whether the membership can still be withdrawn
         $eligibility = $membershipService->checkWithdrawalEligibility($membership);
 
         if (! $eligibility['eligible']) {
@@ -282,7 +332,7 @@ class MemberController extends Controller
             ], 422);
         }
 
-        // E-Mail aus Request oder Profil für Bestätigung
+        // Send the confirmation to the given address, or else to the profile email
         $confirmationEmail = $request->confirmation_email ?: $member->email;
 
         try {
@@ -320,16 +370,26 @@ class MemberController extends Controller
     }
 
     /**
-     * QR-Code-Generierung für Mitglieder:
-     * 1. Statischer QR-Code: Zeitstempel-basiert (Standard)
-     * 2. Rolling QR-Code: TOTP-basiert mit konfigurierbarem Intervall
+     * Get the check-in QR code of the logged-in member.
+     *
+     * By default the code holds the member id and a timestamp, signed with
+     * the gym's scanner key. With rolling QR codes enabled it holds a
+     * TOTP-style hash that changes with the gym's interval (3 seconds unless
+     * configured). The code is returned as a string to render
+     * (`format: string`).
+     *
+     * Gyms using be-in get a be-in code instead, as a PNG data URI
+     * (`format: image`) with its expiry and the seconds until the app should
+     * refresh it. Responds with 403 if QR codes are disabled for the member
+     * or be-in denies access, and with 503 if be-in cannot issue a code.
+     * Needs a full session.
      */
     public function generateQrCode(BeInQrCodeService $beIn): JsonResponse
     {
         /** @var Member $member */
         $member = request()->user();
 
-        // Prüfen, ob QR-Code-Generierung für dieses Mitglied erlaubt ist
+        // Check whether QR codes are enabled for this member
         $qrCodeEnabled = $member->accessConfig
             ? $member->accessConfig->qr_code_enabled
             : ($member->gym?->pwa_enabled ?? false);
@@ -350,7 +410,7 @@ class MemberController extends Controller
         }
 
         if ($gym->rolling_qr_enabled) {
-            // Rolling QR-Code: TOTP-basiert mit konfigurierbarem Intervall
+            // Rolling QR code: TOTP-style hash with a configurable interval
             $interval = $gym->rolling_qr_interval ?: 3;
             $timeStep = (int) floor(time() / $interval);
 
@@ -367,7 +427,7 @@ class MemberController extends Controller
                 'totp_hash' => $totpHash,
             ];
         } else {
-            // Statischer QR-Code: Zeitstempel-basiert
+            // Static QR code: signed timestamp
             $timestamp = Carbon::now()->format('Y-m-d\TH:i:s.uP');
 
             $qrData = [
@@ -437,10 +497,12 @@ class MemberController extends Controller
     }
 
     /**
-     * Alle Gyms des eingeloggten Members abrufen.
+     * List the gyms of the logged-in member.
      *
-     * Gibt alle Gyms zurück, zu denen der Member Zugang hat.
-     * Bei Multi-Gym-Mitgliedschaften können das mehrere sein.
+     * Returns all gyms of the owner of the member's gym, with address,
+     * contact details, coordinates and opening hours, and the id of the
+     * member's own gym as `current_gym_id`. For a chain these are all its
+     * locations.
      */
     public function gyms(): JsonResponse
     {
@@ -450,7 +512,7 @@ class MemberController extends Controller
         /** @var Gym $gym */
         $gym = $member->gym;
 
-        // Gym(s) des Members laden mit relevanten Daten
+        // Load all gyms of the same owner
         $gyms = Gym::where('owner_id', $gym->owner_id)
             ->get()
             ->map(function ($gym) {
@@ -482,7 +544,7 @@ class MemberController extends Controller
     }
 
     /**
-     * Prüfen ob Gym aktuell geöffnet ist
+     * Check whether a gym is open right now.
      */
     private function isGymOpen($gym): bool
     {
@@ -501,7 +563,7 @@ class MemberController extends Controller
         $openTime = $now->copy()->setTimeFromTimeString($todayHours->open_time);
         $closeTime = $now->copy()->setTimeFromTimeString($todayHours->close_time);
 
-        // Falls Schließzeit nach Mitternacht
+        // Closing time after midnight
         if ($closeTime->lt($openTime)) {
             $closeTime->addDay();
         }
@@ -510,17 +572,16 @@ class MemberController extends Controller
     }
 
     /**
-     * Aktuelle Auslastung berechnen (optional)
+     * Get the current occupancy of a gym in percent, or null without a capacity.
      */
     private function getCurrentOccupancy($gym): ?int
     {
-        // Aktive Check-ins zählen
+        // Count open check-ins of the last 12 hours
         $activeCheckIns = $gym->checkIns()
             ->whereNull('checked_out_at')
             ->where('checked_in_at', '>=', now()->subHours(12))
             ->count();
 
-        // Kapazität prüfen
         if (! $gym->max_capacity) {
             return null;
         }
