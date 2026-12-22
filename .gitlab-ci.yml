@@ -1,8 +1,14 @@
 stages:
   - test
+  - audit
 
 unit-tests:
   stage: test
+  rules:
+    # The scheduled security pipeline runs the audit jobs only.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
   image:
     name: serversideup/php:8.4-cli
     # Runs as www-data by default, which may not install PHP extensions.
@@ -29,6 +35,11 @@ unit-tests:
 
 js-tests:
   stage: test
+  rules:
+    # The scheduled security pipeline runs the audit jobs only.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
   image: node:20-alpine
   before_script:
     - npm ci
@@ -42,6 +53,11 @@ js-tests:
 # OpenAPI descriptions of the public APIs (sign-up, agent): structure and style.
 api-spec-lint:
   stage: test
+  rules:
+    # The scheduled security pipeline runs the audit jobs only.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
   image: node:20-alpine
   script:
     - npx --yes @redocly/cli@2.98.0 lint --config docs/api/redocly.yaml
@@ -56,6 +72,9 @@ api-breaking-changes:
     OASDIFF_SHA256: "f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9"
     GIT_DEPTH: 0
   rules:
+    # The scheduled security pipeline runs the audit jobs only.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     # Branch pipelines only, like the other jobs; a merge request pipeline
     # would hold just this job and look green on its own.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -84,3 +103,40 @@ api-breaking-changes:
         oasdiff breaking /tmp/base.yaml "${spec}" --fail-on ERR || status=1
       done
       exit $status
+
+# Security audit of the locked dependencies, run by a pipeline schedule with
+# SECURITY_AUDIT=1. A failed job means a high or critical advisory, and GitLab
+# mails the failed pipeline to the schedule owner.
+.security-audit:
+  stage: audit
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SECURITY_AUDIT == "1"
+
+composer-audit:
+  extends: .security-audit
+  image: composer:2
+  script:
+    - apk add --no-cache jq
+    # composer audit exits non-zero on any finding; the severity filter below decides.
+    - composer audit --locked --abandoned=report --format=json > composer-audit.json || true
+    # Fail instead of reporting a clean result when the audit printed no report.
+    - jq -e 'has("advisories")' composer-audit.json > /dev/null
+    - jq -r '.advisories[][] | "\(.severity // "unknown")\t\(.packageName)\t\(.cve // .advisoryId)\t\(.title)"' composer-audit.json
+    - |
+      count=$(jq '[.advisories[][] | select(.severity == "high" or .severity == "critical")] | length' composer-audit.json)
+      if [ "$count" -gt 0 ]; then
+        echo "${count} high or critical Composer advisories found"
+        exit 1
+      fi
+      echo "No high or critical Composer advisories"
+  artifacts:
+    when: always
+    paths:
+      - composer-audit.json
+    expire_in: 30 days
+
+npm-audit:
+  extends: .security-audit
+  image: node:20-alpine
+  script:
+    - npm audit --audit-level=high

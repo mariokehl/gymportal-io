@@ -44,6 +44,8 @@
         "/pwa/auth/send-code": {
             "post": {
                 "operationId": "auth.sendLoginCode",
+                "description": "Validates the email address and gym slug, resolves the gym within the\nsubclass's gym filter scope and looks up the member via findMembers()\n(in that gym only, unless a subclass widens the search). Requests are\nrate limited per IP and email address (3 attempts per\nminute). To prevent account enumeration, unknown and ineligible\naccounts receive the same response as a successfully sent code.\nSubclasses can intercept the flow via beforeSendLoginCode() before\nthe code is created and mailed; a JSON response from that hook is\nreturned as is.",
+                "summary": "Request a one-time login code for a member of the given gym",
                 "tags": [
                     "Auth"
                 ],
@@ -90,6 +92,8 @@
         "/pwa/auth/verify-code": {
             "post": {
                 "operationId": "auth.verifyCode",
+                "description": "Validates the email address, the six-character code and the gym slug,\nresolves the gym within the subclass's gym filter scope and looks up\nthe member via findMembers(); when several accounts match, the one\nwith the most recently issued code is checked. Failed attempts are rate limited per IP\nand email address (5 attempts per minute); the limit is cleared after\na successful login. An unknown email address gets the same answer as\na wrong code, so the endpoint cannot be used to find out who has an\naccount. The code check runs through verifyLoginCode(), which\nsubclasses can override (e.g. for static codes).\n\nOn success, a Sanctum token with the abilities [tokenScope(), 'full']\nand the expiration from tokenExpiration() is created, then the\nafterVerifyCode() hook runs (e.g. for device registration).",
+                "summary": "Verify a login code and issue a full-session API token",
                 "tags": [
                     "Auth"
                 ],
@@ -194,6 +198,8 @@
         "/pwa/member/logout": {
             "post": {
                 "operationId": "auth.logout",
+                "description": "Only the token that authenticated this request is deleted, so sessions\non other devices stay valid. The routes are protected by the Sanctum\nguard and the subclass's token ability (e.g. 'member-pwa' or\n'guest-pwa'), so unauthenticated calls are rejected before they get\nhere; the null-safe call only guards against a missing user and then\nanswers with success without revoking anything.",
+                "summary": "Log the member out by revoking the access token of the current request",
                 "tags": [
                     "Auth"
                 ],
@@ -881,6 +887,8 @@
         "/guests/auth/send-code": {
             "post": {
                 "operationId": "guestAuth.sendLoginCode",
+                "description": "Validates the email address and gym slug, resolves the gym within the\nsubclass's gym filter scope and looks up the member via findMembers()\n(in that gym only, unless a subclass widens the search). Requests are\nrate limited per IP and email address (3 attempts per\nminute). To prevent account enumeration, unknown and ineligible\naccounts receive the same response as a successfully sent code.\nSubclasses can intercept the flow via beforeSendLoginCode() before\nthe code is created and mailed; a JSON response from that hook is\nreturned as is.",
+                "summary": "Request a one-time login code for a member of the given gym",
                 "tags": [
                     "GuestAuth"
                 ],
@@ -946,6 +954,8 @@
         "/guests/auth/verify-code": {
             "post": {
                 "operationId": "guestAuth.verifyCode",
+                "description": "Validates the email address, the six-character code and the gym slug,\nresolves the gym within the subclass's gym filter scope and looks up\nthe member via findMembers(); when several accounts match, the one\nwith the most recently issued code is checked. Failed attempts are rate limited per IP\nand email address (5 attempts per minute); the limit is cleared after\na successful login. An unknown email address gets the same answer as\na wrong code, so the endpoint cannot be used to find out who has an\naccount. The code check runs through verifyLoginCode(), which\nsubclasses can override (e.g. for static codes).\n\nOn success, a Sanctum token with the abilities [tokenScope(), 'full']\nand the expiration from tokenExpiration() is created, then the\nafterVerifyCode() hook runs (e.g. for device registration).",
+                "summary": "Verify a login code and issue a full-session API token",
                 "tags": [
                     "GuestAuth"
                 ],
@@ -1017,6 +1027,8 @@
         "/guests/auth/logout": {
             "post": {
                 "operationId": "guestAuth.logout",
+                "description": "Only the token that authenticated this request is deleted, so sessions\non other devices stay valid. The routes are protected by the Sanctum\nguard and the subclass's token ability (e.g. 'member-pwa' or\n'guest-pwa'), so unauthenticated calls are rejected before they get\nhere; the null-safe call only guards against a missing user and then\nanswers with success without revoking anything.",
+                "summary": "Log the member out by revoking the access token of the current request",
                 "tags": [
                     "GuestAuth"
                 ],
@@ -2523,7 +2535,8 @@
         "/pwa/gyms": {
             "get": {
                 "operationId": "gym.index",
-                "summary": "Gym-Liste f\u00fcr Dropdown/Auswahl (optional, f\u00fcr Admin-Interface)",
+                "description": "Returns id, name, slug, logo and primary color of each gym, sorted by\nname, for a gym picker.",
+                "summary": "List all gyms with the PWA enabled",
                 "tags": [
                     "Gym"
                 ],
@@ -2586,7 +2599,8 @@
         "/pwa/gyms/{slug}": {
             "get": {
                 "operationId": "gym.show",
-                "summary": "Gym mit Theme-Daten anhand Slug laden (f\u00fcr PWA)",
+                "description": "Returns the data the member app needs to render the gym: name, contact\ndetails, opening hours, theme, check-in settings, legal URLs and app\nstore links. Responds with 404 (`GYM_NOT_FOUND`) if no gym has this\nslug or its PWA is disabled.",
+                "summary": "Get a gym with its theme and app data",
                 "tags": [
                     "Gym"
                 ],
@@ -2826,7 +2840,8 @@
         "/pwa/gyms/{slug}/theme": {
             "get": {
                 "operationId": "gym.theme",
-                "summary": "Nur Theme-Daten f\u00fcr ein Gym",
+                "description": "Returns only the theme (colors, logo, favicon, custom CSS), so the app\ncan style itself before it loads anything else. Responds with 404 if\nno gym has this slug or its PWA is disabled.",
+                "summary": "Get the theme of a gym",
                 "tags": [
                     "Gym"
                 ],
@@ -2943,7 +2958,8 @@
         "/pwa/gyms/{slug}/manifest": {
             "get": {
                 "operationId": "gym.manifest",
-                "summary": "PWA Manifest f\u00fcr Gym generieren",
+                "description": "Returns the gym-specific web app manifest (name, icons, colors) with the\ncontent type `application/manifest+json`. Responds with 404 if no gym\nhas this slug or its PWA is disabled.",
+                "summary": "Get the web app manifest of a gym",
                 "tags": [
                     "Gym"
                 ],
@@ -3291,7 +3307,7 @@
                                     "properties": {
                                         "error": {
                                             "type": "string",
-                                            "const": "Gym not found"
+                                            "const": "Gym nicht gefunden"
                                         }
                                     },
                                     "required": [
@@ -3307,7 +3323,8 @@
         "/pwa/gyms/{slug}/related": {
             "get": {
                 "operationId": "gym.related",
-                "summary": "Alle verwandten Gyms anhand des Slugs laden",
+                "description": "Returns all gyms with the PWA enabled that belong to the same owner,\nthe requested gym included, sorted by name, so members can switch\nbetween the locations of a chain. The owner itself is not exposed.\nResponds with 404 if no gym has this slug or its PWA is disabled.",
+                "summary": "List the related gyms of a gym",
                 "tags": [
                     "Gym"
                 ],
@@ -3402,7 +3419,7 @@
                                     "properties": {
                                         "error": {
                                             "type": "string",
-                                            "const": "Gym not found"
+                                            "const": "Gym nicht gefunden"
                                         }
                                     },
                                     "required": [
@@ -3418,6 +3435,8 @@
         "/pwa/member/profile": {
             "get": {
                 "operationId": "member.profile",
+                "description": "With a full session it returns the complete profile, including phone,\naddress and birth date. With an anonymous session these fields are\nreturned masked (`*_masked`), `is_verified` is `false` and\n`qr_code_enabled` is always `false`.",
+                "summary": "Get the profile of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3656,6 +3675,8 @@
             },
             "put": {
                 "operationId": "member.updateProfile",
+                "description": "Only phone, address, postal code and city can be changed; omitted\nfields stay as they are. Returns the updated member. Needs a full\nsession.",
+                "summary": "Update the contact details of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3708,6 +3729,8 @@
         "/pwa/member/contract": {
             "get": {
                 "operationId": "member.contract",
+                "description": "Returns the membership that is active today, or `null` if there is none.",
+                "summary": "Get the active membership of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3741,6 +3764,8 @@
             },
             "put": {
                 "operationId": "member.updateContract",
+                "description": "Accepts the payment method and, for SEPA, the IBAN and account holder.\nThe member has no contract record these details could be stored on, so\nnothing is changed and `data` is always `null`. Needs a full session.",
+                "summary": "Update the payment details of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3817,6 +3842,8 @@
             },
             "delete": {
                 "operationId": "member.cancelContract",
+                "description": "Cancels the paid membership: the active one, or the paid membership\nlinked to an active free trial. The cancellation is always accepted and\ntakes effect at the next possible date; booked add-ons end with it. The\nmember gets a confirmation email. Responds with 404 if the member has\nno active membership and with 422 if there is no paid membership to\ncancel. Needs a full session.",
+                "summary": "Cancel the membership of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3903,7 +3930,8 @@
         "/pwa/member/memberships": {
             "get": {
                 "operationId": "member.memberships",
-                "summary": "Gibt eine \u00dcbersicht aller Mitgliedschaften zur\u00fcck\n(aktuelle, gratis und bezahlte Mitgliedschaften)",
+                "description": "Returns the current membership and all other memberships, split into\nfree trials and paid memberships. Each membership carries its plan and\nthe withdrawal details under \u00a7 356a BGB (eligibility, deadline,\nwithdrawal date).",
+                "summary": "List the memberships of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3966,7 +3994,7 @@
                                                         },
                                                         "withdrawal_eligible": {
                                                             "type": "boolean",
-                                                            "description": "Widerrufs-Informationen (gem\u00e4\u00df \u00a7 356a BGB)"
+                                                            "description": "Withdrawal details (\u00a7 356a BGB)"
                                                         },
                                                         "withdrawal_deadline": {
                                                             "type": "null"
@@ -4037,8 +4065,8 @@
         "/pwa/member/gyms": {
             "get": {
                 "operationId": "member.gyms",
-                "description": "Gibt alle Gyms zur\u00fcck, zu denen der Member Zugang hat.\nBei Multi-Gym-Mitgliedschaften k\u00f6nnen das mehrere sein.",
-                "summary": "Alle Gyms des eingeloggten Members abrufen",
+                "description": "Returns all gyms of the owner of the member's gym, with address,\ncontact details, coordinates and opening hours, and the id of the\nmember's own gym as `current_gym_id`. For a chain these are all its\nlocations.",
+                "summary": "List the gyms of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -4137,7 +4165,8 @@
         "/pwa/member/qr-code": {
             "get": {
                 "operationId": "member.generateQrCode",
-                "summary": "QR-Code-Generierung f\u00fcr Mitglieder:\n1. Statischer QR-Code: Zeitstempel-basiert (Standard)\n2. Rolling QR-Code: TOTP-basiert mit konfigurierbarem Intervall",
+                "description": "By default the code holds the member id and a timestamp, signed with\nthe gym's scanner key. With rolling QR codes enabled it holds a\nTOTP-style hash that changes with the gym's interval (3 seconds unless\nconfigured). The code is returned as a string to render\n(`format: string`).\n\nGyms using be-in get a be-in code instead, as a PNG data URI\n(`format: image`) with its expiry and the seconds until the app should\nrefresh it. Responds with 403 if QR codes are disabled for the member\nor be-in denies access, and with 503 if be-in cannot issue a code.\nNeeds a full session.",
+                "summary": "Get the check-in QR code of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -4337,8 +4366,8 @@
         "/pwa/member/contract/withdraw": {
             "post": {
                 "operationId": "member.withdrawContract",
-                "description": "Zweistufiges Verfahren:\nStufe 1: Frontend zeigt Info-Dialog mit \"Weiter\"-Button\nStufe 2: Frontend zeigt Best\u00e4tigungs-Dialog, dieser Endpoint wird aufgerufen\n\nGem\u00e4\u00df \u00a7 356a BGB:\n- Widerrufsfrist: 14 Tage ab Vertragsabschluss\n- Eingangsbest\u00e4tigung auf dauerhaftem Datentr\u00e4ger (E-Mail)\n- Widerrufsgrund darf NICHT abgefragt werden",
-                "summary": "Vertrag widerrufen gem\u00e4\u00df \u00a7 356a BGB",
+                "description": "The app shows an information dialog first and calls this endpoint only\nafter the member confirmed the withdrawal in a second dialog. The\nwithdrawal period is 14 days from the conclusion of the contract. The\nreceipt is confirmed by email, to `confirmation_email` or else to the\nmember's email address. No reason may be asked for.\n\nReturns the withdrawal date, the confirmation address and the refund\namount, if any, with the date the refund is expected. Responds with 404\nif the membership does not belong to the member, with 422 if it can no\nlonger be withdrawn and with 500 if the withdrawal failed. Needs a full\nsession.",
+                "summary": "Withdraw from a membership under \u00a7 356a BGB",
                 "tags": [
                     "Member"
                 ],

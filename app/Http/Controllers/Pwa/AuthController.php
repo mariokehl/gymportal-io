@@ -2,11 +2,8 @@
 
 namespace App\Http\Controllers\Pwa;
 
-use App\Http\Controllers\Controller;
-use App\Mail\Dispatching\MemberMailDispatcher;
-use App\Mail\LoginCodeMail;
+use App\Http\Controllers\Auth\AbstractAuthController;
 use App\Models\Gym;
-use App\Models\LoginCode;
 use App\Models\Member;
 use App\Models\MemberDevice;
 use App\Services\LoginCodeVerifier;
@@ -16,492 +13,78 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
-class AuthController extends Controller
+/**
+ * Login of the member PWA and the branded app.
+ *
+ * The login code flow (send-code, verify-code) comes from AbstractAuthController;
+ * this class adds what only members have: login across the locations of an
+ * owner, static login codes for App Store review accounts and the device
+ * binding of the branded app. Anonymous contract linking and the upgrade to
+ * a full session are member-only endpoints.
+ */
+class AuthController extends AbstractAuthController
 {
     /**
      * First branded app version that supports login across all locations of an owner.
      */
     private const CROSS_LOCATION_MIN_APP_VERSION = '1.0.2';
 
-    public function sendLoginCode(Request $request, MemberMailDispatcher $mailDispatcher): JsonResponse
+    protected function tokenScope(): string
     {
-        $request->validate([
-            'email' => 'required|email',
-            'gym_slug' => 'required|string'
-        ]);
-
-        $email = strtolower($request->email);
-
-        // Rate Limiting
-        $key = 'login-code:' . $request->ip() . ':' . $email;
-        if (RateLimiter::tooManyAttempts($key, 3)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Zu viele Versuche. Bitte warte vor dem nächsten Versuch.',
-                'error_code' => 'RATE_LIMITED'
-            ], 429);
-        }
-
-        $gym = $this->resolveGymOrFail($request);
-        if ($gym instanceof JsonResponse) {
-            return $gym;
-        }
-
-        $member = $this->findMembersByEmail($request, $gym, $email)->first();
-
-        if (!$member) {
-            // Rate limiting auch für ungültige E-Mails
-            RateLimiter::hit($key, 300); // 5 Minuten
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Mitglied nicht gefunden',
-                'error_code' => 'MEMBER_NOT_FOUND'
-            ], 404);
-        }
-
-        if ($member->status !== 'active') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Mitgliedschaft ist nicht aktiv',
-                'error_code' => 'MEMBER_INACTIVE'
-            ], 403);
-        }
-
-        // The member may belong to another location of the same owner
-        $gym = $member->gym;
-
-        // Check if member has a static login code configured (for App Store review)
-        if ($member->accessConfig && $member->accessConfig->hasStaticLoginCode()) {
-            // Rate limiting für erfolgreiche Anfragen
-            RateLimiter::hit($key, 60); // 1 Minute
-
-            Log::info('Static login code requested (no email sent)', [
-                'member_id' => $member->id,
-                'gym_id' => $gym->id,
-                'ip' => $request->ip()
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Anmeldecode wurde versendet',
-                'expires_in' => 600 // 10 Minuten in Sekunden (same as normal flow)
-            ]);
-        }
-
-        // Block login attempts when the device is already bound to a different member account
-        if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
-            return $blocked;
-        }
-
-        // Check device limit for branded app requests (skip for static login code / App Store review)
-        if ($this->isBrandedAppRequest($request)) {
-            $deviceToken = $request->header('X-Device-Token');
-
-            if ($deviceToken) {
-                // If this device is already registered for this member, allow it
-                $existingDevice = MemberDevice::where('device_token', $deviceToken)
-                    ->where('member_id', $member->id)
-                    ->first();
-
-                if (!$existingDevice && MemberDevice::hasReachedLimit($member->id)) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Dein Account ist bereits auf einem anderen Gerät aktiv. Aus Sicherheitsgründen kann die App nur auf einem Gerät gleichzeitig genutzt werden. Wenn du das Gerät wechseln möchtest, melde dich bitte kurz bei deinem Studio.',
-                        'error_code' => 'DEVICE_LIMIT_REACHED'
-                    ], 403);
-                }
-            }
-        }
-
-        // Per-account cap, independent of the client IP
-        if (! app(LoginCodeVerifier::class)->mayIssueCode($member)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Zu viele Anmeldecodes angefordert. Bitte versuche es später erneut.',
-                'error_code' => 'RATE_LIMITED',
-            ], 429);
-        }
-
-        $loginCode = LoginCode::createForMember($member);
-        app(LoginCodeVerifier::class)->recordIssuedCode($member);
-        $result = $mailDispatcher->sendToMember($member, new LoginCodeMail($loginCode, $member, $gym));
-
-        if ($result->wasSkipped()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Für dieses Konto ist keine E-Mail-Adresse hinterlegt. Bitte wende dich an dein Studio.',
-                'error_code' => $result->errorCode ?? 'MEMBER_NO_EMAIL',
-            ], 422);
-        }
-
-        if ($result->hasFailed()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Fehler beim Versenden der E-Mail. Bitte versuche es später erneut.',
-                'error_code' => 'EMAIL_SEND_FAILED',
-            ], 500);
-        }
-
-        RateLimiter::hit($key, 60);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Anmeldecode wurde versendet',
-            'expires_in' => 600,
-        ]);
+        return 'member-pwa';
     }
 
-    public function verifyCode(Request $request): JsonResponse
+    /**
+     * Branded app with device token: 90 days, otherwise: 7 days.
+     */
+    protected function tokenExpiration(Request $request): \DateTimeInterface
     {
-        $request->validate([
-            'email' => 'required|email',
-            'code' => 'required|string|size:6',
-            'gym_slug' => 'required|string'
-        ]);
-
-        $email = strtolower($request->email);
-
-        // Rate Limiting für Code-Verifikation
-        $key = 'verify-code:' . $request->ip() . ':' . $email;
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Zu viele fehlgeschlagene Versuche. Bitte warte.',
-                'error_code' => 'RATE_LIMITED'
-            ], 429);
-        }
-
-        $gym = $this->resolveGymOrFail($request);
-        if ($gym instanceof JsonResponse) {
-            return $gym;
-        }
-
-        $candidates = $this->findMembersByEmail($request, $gym, $email);
-
-        // On multiple matches (same email at several locations) pick the member
-        // the code was issued for
-        /** @var Member|null $member */
-        $member = app(LoginCodeVerifier::class)->accountWithPendingCode($candidates);
-
-        if (!$member) {
-            RateLimiter::hit($key, 300);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Mitglied nicht gefunden',
-                'error_code' => 'MEMBER_NOT_FOUND'
-            ], 404);
-        }
-
-        $gym = $member->gym;
-
-        $hasStaticCode = $member->accessConfig && $member->accessConfig->hasStaticLoginCode();
-
-        // Block login attempts when the device is already bound to a different member account
-        // (skipped for static-code accounts used by App Store reviewers)
-        if (!$hasStaticCode) {
-            if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
-                return $blocked;
-            }
-        }
-
-        // Check if member has a static login code configured
-        if ($hasStaticCode) {
-            // Verify against static code
-            if (! app(LoginCodeVerifier::class)->checkStaticCode($member, $request->code)) {
-                RateLimiter::hit($key, 60);
-
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Ungültiger oder abgelaufener Code',
-                    'error_code' => 'INVALID_CODE'
-                ], 422);
-            }
-
-            // Static code is valid - no need to mark as used
-            // (it can be reused for App Store review)
-        } else {
-            // Normal flow: check database login code
-            if (! app(LoginCodeVerifier::class)->checkIssuedCode($member, $request->code)) {
-                RateLimiter::hit($key, 60);
-
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Ungültiger oder abgelaufener Code',
-                    'error_code' => 'INVALID_CODE'
-                ], 422);
-            }
-        }
-
-        // Token erstellen (full session - user verified via email code)
-        $token = $member->createToken('member-pwa-full', ['member-pwa', 'full'], $this->getTokenExpiration($request))->plainTextToken;
-
-        // Register device token for branded app requests (skip for static login code / App Store review)
         $deviceToken = $request->header('X-Device-Token');
-        if ($this->isBrandedAppRequest($request) && !$hasStaticCode) {
-            if ($deviceToken) {
-                MemberDevice::registerForMember(
-                    $member->id,
-                    $deviceToken,
-                    $request->ip(),
-                    $request->userAgent()
-                );
-            }
+
+        if ($this->isBrandedAppRequest($request) && $deviceToken) {
+            return now()->addDays(90);
         }
 
-        // Rate limit zurücksetzen bei erfolgreichem Login
-        RateLimiter::clear($key);
-
-        Log::info('Member logged in successfully', [
-            'member_id' => $member->id,
-            'gym_id' => $gym->id,
-            'ip' => $request->ip()
-        ]);
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Anmeldung erfolgreich',
-            'token' => $token,
-            'token_type' => 'full',
-            'member' => $this->getFullMemberData($member, $gym),
-            'gym' => $gym->getMemberAppData()
-        ]);
+        return now()->addDays(7);
     }
 
-    public function logout(Request $request): JsonResponse
+    protected function gymFilterScope(): array
     {
-        $user = $request->user();
+        return ['pwa_enabled' => true];
+    }
 
-        if ($user) {
-            $user->currentAccessToken()->delete();
-        }
+    protected function rateLimitPrefix(): string
+    {
+        return 'member';
+    }
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Logout erfolgreich'
-        ]);
+    protected function memberResponseData(Member $member, Gym $gym): array
+    {
+        return $this->getFullMemberData($member, $gym);
+    }
+
+    protected function gymResponseData(Gym $gym): array
+    {
+        return $gym->getMemberAppData();
     }
 
     /**
-     * Link a contract anonymously using email and birth date.
-     * Returns a limited anonymous token with masked member data.
+     * Only members with an active status may log in.
      */
-    public function linkContractAnonymous(Request $request): JsonResponse
+    protected function isMemberEligible(Member $member): bool
     {
-        $request->validate([
-            'email' => 'required|email',
-            'birth_date' => 'required|date',
-            'gym_slug' => 'required|string'
-        ]);
-
-        $email = strtolower($request->email);
-
-        // Rate Limiting
-        $key = 'link-contract:' . $request->ip() . ':' . $email;
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Zu viele Versuche. Bitte warte vor dem nächsten Versuch.',
-                'error_code' => 'RATE_LIMITED'
-            ], 429);
-        }
-
-        $gym = $this->resolveGymOrFail($request);
-        if ($gym instanceof JsonResponse) {
-            return $gym;
-        }
-
-        /**
-         * Find member by email and birth_date
-         * @var Member|null $member
-         */
-        $member = $this->findMembersByEmail($request, $gym, $email, $request->birth_date)->first();
-
-        if (!$member) {
-            RateLimiter::hit($key, 300);
-
-            return response()->json([
-                'message' => 'Kein Vertrag mit dieser E-Mail und Geburtsdatum gefunden.'
-            ], 404);
-        }
-
-        $gym = $member->gym;
-
-        // Block when the device is already bound to a different member account
-        // (skipped for static-code accounts used by App Store reviewers)
-        $hasStaticCode = $member->accessConfig && $member->accessConfig->hasStaticLoginCode();
-        if (!$hasStaticCode) {
-            if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
-                return $blocked;
-            }
-        }
-
-        // Create anonymous token with limited abilities
-        $token = $member->createToken(
-            'member-pwa-anonymous', ['member-pwa', 'anonymous'], now()->addDays(365)
-        )->plainTextToken;
-
-        // Send verification code for potential upgrade
-        //try {
-        //    $loginCode = LoginCode::createForMember($member);
-        //    Mail::to($member->email)->send(
-        //        new LoginCodeMail($loginCode, $member, $gym)
-        //    );
-        //} catch (\Exception $e) {
-        //    Log::warning('Failed to send verification code during anonymous link', [
-        //        'member_id' => $member->id,
-        //        'error' => $e->getMessage()
-        //    ]);
-        //}
-
-        RateLimiter::clear($key);
-
-        Log::info('Member linked contract anonymously', [
-            'member_id' => $member->id,
-            'gym_id' => $gym->id,
-            'ip' => $request->ip()
-        ]);
-
-        return response()->json([
-            'token' => $token,
-            'token_type' => 'anonymous',
-            'member' => $this->getMaskedMemberData($member, $gym)
-        ]);
-    }
-
-    /**
-     * Upgrade an anonymous session to a full session using verification code.
-     */
-    public function upgradeSession(Request $request): JsonResponse
-    {
-        $request->validate([
-            'code' => 'required|string|size:6',
-            'gym_slug' => 'required|string'
-        ]);
-
-        /** @var Member $member */
-        $member = $request->user();
-
-        if (!$member) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Nicht authentifiziert',
-                'error_code' => 'UNAUTHENTICATED'
-            ], 401);
-        }
-
-        // Rate Limiting
-        $key = 'upgrade-session:' . $request->ip() . ':' . $member->id;
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Zu viele fehlgeschlagene Versuche. Bitte warte.',
-                'error_code' => 'RATE_LIMITED'
-            ], 429);
-        }
-
-        $gym = Gym::where('slug', $request->gym_slug)
-                  ->where('pwa_enabled', true)
-                  ->first();
-
-        if (!$gym) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Gym nicht gefunden',
-                'error_code' => 'GYM_NOT_FOUND'
-            ], 404);
-        }
-
-        // Verify member belongs to this gym (cross-location capable app: any gym of the same owner)
-        $belongsToGym = $member->gym_id === $gym->id
-            || ($this->supportsCrossLocationLogin($request) && $member->gym?->owner_id === $gym->owner_id);
-
-        if (!$belongsToGym) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Ungültige Gym-Zuordnung',
-                'error_code' => 'INVALID_GYM'
-            ], 403);
-        }
-
-        $gym = $member->gym;
-
-        $hasStaticCode = $member->accessConfig && $member->accessConfig->hasStaticLoginCode();
-
-        // Block upgrade attempts when the device is already bound to a different member account
-        // (skipped for static-code accounts used by App Store reviewers)
-        if (!$hasStaticCode) {
-            if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
-                return $blocked;
-            }
-        }
-
-        // Check if member has a static login code configured
-        if ($hasStaticCode) {
-            // Verify against static code
-            if (! app(LoginCodeVerifier::class)->checkStaticCode($member, $request->code)) {
-                RateLimiter::hit($key, 60);
-
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Ungültiger oder abgelaufener Code',
-                    'error_code' => 'INVALID_CODE'
-                ], 422);
-            }
-
-            // Static code is valid - no need to mark as used
-            // (it can be reused for App Store review)
-        } else {
-            // Normal flow: check database login code
-            if (! app(LoginCodeVerifier::class)->checkIssuedCode($member, $request->code)) {
-                RateLimiter::hit($key, 60);
-
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Ungültiger oder abgelaufener Code',
-                    'error_code' => 'INVALID_CODE'
-                ], 422);
-            }
-        }
-
-        // Delete current anonymous token
-        $member->currentAccessToken()->delete();
-
-        // Create new full session token
-        $token = $member->createToken('member-pwa-full', ['member-pwa', 'full'], $this->getTokenExpiration($request))->plainTextToken;
-
-        RateLimiter::clear($key);
-
-        Log::info('Member upgraded to full session', [
-            'member_id' => $member->id,
-            'gym_id' => $gym->id,
-            'ip' => $request->ip()
-        ]);
-
-        return response()->json([
-            'token' => $token,
-            'token_type' => 'full',
-            'member' => $this->getFullMemberData($member, $gym)
-        ]);
+        return $member->status === 'active';
     }
 
     /**
      * Resolve the PWA-enabled gym by slug and check if login is allowed.
      * Returns the Gym on success, or a JsonResponse with the error on failure.
      */
-    private function resolveGymOrFail(Request $request): Gym|JsonResponse
+    protected function resolveGymOrFail(Request $request): Gym|JsonResponse
     {
-        $gym = Gym::where('slug', $request->gym_slug)
-                  ->where('pwa_enabled', true)
-                  ->first();
-
-        if (!$gym) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Gym nicht gefunden oder PWA nicht aktiviert',
-                'error_code' => 'GYM_NOT_FOUND'
-            ], 404);
+        $gym = parent::resolveGymOrFail($request);
+        if ($gym instanceof JsonResponse) {
+            return $gym;
         }
 
         if ($gym->isPwaLoginDisabled() && $this->isPwaRequest($request)) {
@@ -514,6 +97,294 @@ class AuthController extends Controller
         }
 
         return $gym;
+    }
+
+    /**
+     * @return Collection<int, Member>
+     */
+    protected function findMembers(Request $request, string $email, Gym $gym): Collection
+    {
+        return $this->findMembersByEmail($request, $gym, $email);
+    }
+
+    /**
+     * Static-code accounts get no email; the device binding and the device
+     * limit of the branded app are checked before a code is sent.
+     */
+    protected function beforeSendLoginCode(Request $request, Member $member, Gym $gym): ?JsonResponse
+    {
+        if ($this->hasStaticLoginCode($member)) {
+            Log::info('Static login code requested (no email sent)', [
+                'member_id' => $member->id,
+                'gym_id' => $gym->id,
+                'ip' => $request->ip(),
+            ]);
+
+            return $this->codeSentResponse();
+        }
+
+        if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
+            return $blocked;
+        }
+
+        $deviceToken = $request->header('X-Device-Token');
+        if ($this->isBrandedAppRequest($request) && $deviceToken) {
+            // A device already registered for this member is always allowed
+            $isKnownDevice = MemberDevice::where('device_token', $deviceToken)
+                ->where('member_id', $member->id)
+                ->exists();
+
+            if (! $isKnownDevice && MemberDevice::hasReachedLimit($member->id)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Dein Account ist bereits auf einem anderen Gerät aktiv. Aus Sicherheitsgründen kann die App nur auf einem Gerät gleichzeitig genutzt werden. Wenn du das Gerät wechseln möchtest, melde dich bitte kurz bei deinem Studio.',
+                    'error_code' => 'DEVICE_LIMIT_REACHED',
+                ], 403);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Static-code accounts (App Store review) check the reusable static code
+     * and skip the device binding; all others must not log in on a device
+     * bound to another member and need the code sent by email.
+     */
+    protected function verifyLoginCode(Request $request, Member $member): ?JsonResponse
+    {
+        if ($this->hasStaticLoginCode($member)) {
+            return app(LoginCodeVerifier::class)->checkStaticCode($member, $request->code)
+                ? null
+                : $this->invalidCodeResponse();
+        }
+
+        if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
+            return $blocked;
+        }
+
+        return parent::verifyLoginCode($request, $member);
+    }
+
+    /**
+     * Register the device of a branded app (not for static-code accounts).
+     */
+    protected function afterVerifyCode(Request $request, Member $member, Gym $gym): void
+    {
+        $deviceToken = $request->header('X-Device-Token');
+
+        if ($this->isBrandedAppRequest($request) && $deviceToken && ! $this->hasStaticLoginCode($member)) {
+            MemberDevice::registerForMember(
+                $member->id,
+                $deviceToken,
+                $request->ip(),
+                $request->userAgent()
+            );
+        }
+    }
+
+    /**
+     * Link a contract anonymously using email and birth date.
+     * Returns a limited anonymous token with masked member data.
+     */
+    public function linkContractAnonymous(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => 'required|email',
+            'birth_date' => 'required|date',
+            'gym_slug' => 'required|string',
+        ]);
+
+        $email = strtolower($request->email);
+
+        // Rate Limiting
+        $key = 'link-contract:'.$request->ip().':'.$email;
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Zu viele Versuche. Bitte warte vor dem nächsten Versuch.',
+                'error_code' => 'RATE_LIMITED',
+            ], 429);
+        }
+
+        $gym = $this->resolveGymOrFail($request);
+        if ($gym instanceof JsonResponse) {
+            return $gym;
+        }
+
+        /**
+         * Find member by email and birth_date
+         *
+         * @var Member|null $member
+         */
+        $member = $this->findMembersByEmail($request, $gym, $email, $request->birth_date)->first();
+
+        if (! $member) {
+            RateLimiter::hit($key, 300);
+
+            return response()->json([
+                'message' => 'Kein Vertrag mit dieser E-Mail und Geburtsdatum gefunden.',
+            ], 404);
+        }
+
+        $gym = $member->gym;
+
+        // Block when the device is already bound to a different member account
+        // (skipped for static-code accounts used by App Store reviewers)
+        $hasStaticCode = $this->hasStaticLoginCode($member);
+        if (! $hasStaticCode) {
+            if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
+                return $blocked;
+            }
+        }
+
+        // Create anonymous token with limited abilities
+        $token = $member->createToken(
+            'member-pwa-anonymous', ['member-pwa', 'anonymous'], now()->addDays(365)
+        )->plainTextToken;
+
+        // Send verification code for potential upgrade
+        // try {
+        //    $loginCode = LoginCode::createForMember($member);
+        //    Mail::to($member->email)->send(
+        //        new LoginCodeMail($loginCode, $member, $gym)
+        //    );
+        // } catch (\Exception $e) {
+        //    Log::warning('Failed to send verification code during anonymous link', [
+        //        'member_id' => $member->id,
+        //        'error' => $e->getMessage()
+        //    ]);
+        // }
+
+        RateLimiter::clear($key);
+
+        Log::info('Member linked contract anonymously', [
+            'member_id' => $member->id,
+            'gym_id' => $gym->id,
+            'ip' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'token' => $token,
+            'token_type' => 'anonymous',
+            'member' => $this->getMaskedMemberData($member, $gym),
+        ]);
+    }
+
+    /**
+     * Upgrade an anonymous session to a full session using verification code.
+     */
+    public function upgradeSession(Request $request): JsonResponse
+    {
+        $request->validate([
+            'code' => 'required|string|size:6',
+            'gym_slug' => 'required|string',
+        ]);
+
+        /** @var Member $member */
+        $member = $request->user();
+
+        if (! $member) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nicht authentifiziert',
+                'error_code' => 'UNAUTHENTICATED',
+            ], 401);
+        }
+
+        // Rate Limiting
+        $key = 'upgrade-session:'.$request->ip().':'.$member->id;
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Zu viele fehlgeschlagene Versuche. Bitte warte.',
+                'error_code' => 'RATE_LIMITED',
+            ], 429);
+        }
+
+        $gym = Gym::where('slug', $request->gym_slug)
+            ->where('pwa_enabled', true)
+            ->first();
+
+        if (! $gym) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gym nicht gefunden',
+                'error_code' => 'GYM_NOT_FOUND',
+            ], 404);
+        }
+
+        // Verify member belongs to this gym (cross-location capable app: any gym of the same owner)
+        $belongsToGym = $member->gym_id === $gym->id
+            || ($this->supportsCrossLocationLogin($request) && $member->gym?->owner_id === $gym->owner_id);
+
+        if (! $belongsToGym) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ungültige Gym-Zuordnung',
+                'error_code' => 'INVALID_GYM',
+            ], 403);
+        }
+
+        $gym = $member->gym;
+
+        $hasStaticCode = $this->hasStaticLoginCode($member);
+
+        // Block upgrade attempts when the device is already bound to a different member account
+        // (skipped for static-code accounts used by App Store reviewers)
+        if (! $hasStaticCode) {
+            if ($blocked = $this->rejectIfDeviceBoundToOtherMember($request, $member)) {
+                return $blocked;
+            }
+        }
+
+        // Check if member has a static login code configured
+        if ($hasStaticCode) {
+            // Verify against static code
+            if (! app(LoginCodeVerifier::class)->checkStaticCode($member, $request->code)) {
+                RateLimiter::hit($key, 60);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Ungültiger oder abgelaufener Code',
+                    'error_code' => 'INVALID_CODE',
+                ], 422);
+            }
+
+            // Static code is valid - no need to mark as used
+            // (it can be reused for App Store review)
+        } else {
+            // Normal flow: check database login code
+            if (! app(LoginCodeVerifier::class)->checkIssuedCode($member, $request->code)) {
+                RateLimiter::hit($key, 60);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Ungültiger oder abgelaufener Code',
+                    'error_code' => 'INVALID_CODE',
+                ], 422);
+            }
+        }
+
+        // Delete current anonymous token
+        $member->currentAccessToken()->delete();
+
+        // Create new full session token
+        $token = $member->createToken('member-pwa-full', ['member-pwa', 'full'], $this->tokenExpiration($request))->plainTextToken;
+
+        RateLimiter::clear($key);
+
+        Log::info('Member upgraded to full session', [
+            'member_id' => $member->id,
+            'gym_id' => $gym->id,
+            'ip' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'token' => $token,
+            'token_type' => 'full',
+            'member' => $this->getFullMemberData($member, $gym),
+        ]);
     }
 
     /**
@@ -535,7 +406,7 @@ class AuthController extends Controller
             $query->whereDate('birth_date', $birthDate);
         }
 
-        if (!$this->supportsCrossLocationLogin($request)) {
+        if (! $this->supportsCrossLocationLogin($request)) {
             return $query->where('gym_id', $gym->id)->limit(1)->get();
         }
 
@@ -589,12 +460,12 @@ class AuthController extends Controller
      */
     private function rejectIfDeviceBoundToOtherMember(Request $request, Member $member): ?JsonResponse
     {
-        if (!$this->isBrandedAppRequest($request)) {
+        if (! $this->isBrandedAppRequest($request)) {
             return null;
         }
 
         $deviceToken = $request->header('X-Device-Token');
-        if (!$deviceToken) {
+        if (! $deviceToken) {
             return null;
         }
 
@@ -602,7 +473,7 @@ class AuthController extends Controller
             ->where('member_id', '!=', $member->id)
             ->exists();
 
-        if (!$boundToOther) {
+        if (! $boundToOther) {
             return null;
         }
 
@@ -619,19 +490,9 @@ class AuthController extends Controller
         ], 403);
     }
 
-    /**
-     * Get the token expiration date based on the request context.
-     * Branded app with device token: 90 days, otherwise: 7 days.
-     */
-    private function getTokenExpiration(Request $request): \DateTimeInterface
+    private function hasStaticLoginCode(Member $member): bool
     {
-        $deviceToken = $request->header('X-Device-Token');
-
-        if ($this->isBrandedAppRequest($request) && $deviceToken) {
-            return now()->addDays(90);
-        }
-
-        return now()->addDays(7);
+        return (bool) $member->accessConfig?->hasStaticLoginCode();
     }
 
     /**
@@ -656,9 +517,9 @@ class AuthController extends Controller
             'gym' => [
                 'id' => $gym->id,
                 'name' => $gym->name,
-                'slug' => $gym->slug
+                'slug' => $gym->slug,
             ],
-            'is_verified' => false
+            'is_verified' => false,
         ];
     }
 
@@ -684,9 +545,9 @@ class AuthController extends Controller
             'gym' => [
                 'id' => $gym->id,
                 'name' => $gym->name,
-                'slug' => $gym->slug
+                'slug' => $gym->slug,
             ],
-            'is_verified' => true
+            'is_verified' => true,
         ];
     }
 }
