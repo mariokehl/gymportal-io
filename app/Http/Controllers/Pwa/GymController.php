@@ -6,10 +6,21 @@ use App\Http\Controllers\Controller;
 use App\Models\Gym;
 use Illuminate\Http\JsonResponse;
 
+/**
+ * Public gym data for the member PWA and the branded app.
+ *
+ * All endpoints are unauthenticated and only return gyms with the PWA enabled.
+ * A gym is addressed by its slug.
+ */
 class GymController extends Controller
 {
     /**
-     * Gym mit Theme-Daten anhand Slug laden (für PWA)
+     * Get a gym with its theme and app data.
+     *
+     * Returns the data the member app needs to render the gym: name, contact
+     * details, opening hours, theme, check-in settings, legal URLs and app
+     * store links. Responds with 404 (`GYM_NOT_FOUND`) if no gym has this
+     * slug or its PWA is disabled.
      */
     public function show(string $slug): JsonResponse
     {
@@ -18,22 +29,26 @@ class GymController extends Controller
             ->with('legalUrls')
             ->first();
 
-        if (!$gym) {
+        if (! $gym) {
             return response()->json([
                 'success' => false,
                 'message' => 'Gym nicht gefunden oder PWA nicht aktiviert',
-                'error_code' => 'GYM_NOT_FOUND'
+                'error_code' => 'GYM_NOT_FOUND',
             ], 404);
         }
 
         return response()->json([
             'success' => true,
-            'data' => $gym->getMemberAppData()
+            'data' => $gym->getMemberAppData(),
         ]);
     }
 
     /**
-     * Nur Theme-Daten für ein Gym
+     * Get the theme of a gym.
+     *
+     * Returns only the theme (colors, logo, favicon, custom CSS), so the app
+     * can style itself before it loads anything else. Responds with 404 if
+     * no gym has this slug or its PWA is disabled.
      */
     public function theme(string $slug): JsonResponse
     {
@@ -41,21 +56,25 @@ class GymController extends Controller
             ->pwaEnabled()
             ->first();
 
-        if (!$gym) {
+        if (! $gym) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gym nicht gefunden'
+                'message' => 'Gym nicht gefunden',
             ], 404);
         }
 
         return response()->json([
             'success' => true,
-            'data' => $gym->theme
+            'data' => $gym->theme,
         ]);
     }
 
     /**
-     * PWA Manifest für Gym generieren
+     * Get the web app manifest of a gym.
+     *
+     * Returns the gym-specific web app manifest (name, icons, colors) with the
+     * content type `application/manifest+json`. Responds with 404 if no gym
+     * has this slug or its PWA is disabled.
      */
     public function manifest(string $slug): JsonResponse
     {
@@ -63,7 +82,7 @@ class GymController extends Controller
             ->pwaEnabled()
             ->first();
 
-        if (!$gym) {
+        if (! $gym) {
             return response()->json(['error' => 'Gym not found'], 404);
         }
 
@@ -72,7 +91,10 @@ class GymController extends Controller
     }
 
     /**
-     * Gym-Liste für Dropdown/Auswahl (optional, für Admin-Interface)
+     * List all gyms with the PWA enabled.
+     *
+     * Returns id, name, slug, logo and primary color of each gym, sorted by
+     * name, for a gym picker.
      */
     public function index(): JsonResponse
     {
@@ -92,21 +114,23 @@ class GymController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $gyms
+            'data' => $gyms,
         ]);
     }
 
     /**
-     * Alle verwandten Gyms anhand des Slugs laden
+     * List the related gyms of a gym.
      *
-     * @param string $slug
-     * @return JsonResponse
+     * Returns all gyms with the PWA enabled that belong to the same owner,
+     * the requested gym included, sorted by name, so members can switch
+     * between the locations of a chain. The owner itself is not exposed.
+     * Responds with 404 if no gym has this slug or its PWA is disabled.
      */
     public function related(string $slug): JsonResponse
     {
         $gym = Gym::where('slug', $slug)->pwaEnabled()->first();
 
-        if (!$gym) {
+        if (! $gym) {
             return response()->json(['error' => 'Gym not found'], 404);
         }
 

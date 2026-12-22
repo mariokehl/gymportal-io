@@ -2535,7 +2535,8 @@
         "/pwa/gyms": {
             "get": {
                 "operationId": "gym.index",
-                "summary": "Gym-Liste f\u00fcr Dropdown/Auswahl (optional, f\u00fcr Admin-Interface)",
+                "description": "Returns id, name, slug, logo and primary color of each gym, sorted by\nname, for a gym picker.",
+                "summary": "List all gyms with the PWA enabled",
                 "tags": [
                     "Gym"
                 ],
@@ -2598,7 +2599,8 @@
         "/pwa/gyms/{slug}": {
             "get": {
                 "operationId": "gym.show",
-                "summary": "Gym mit Theme-Daten anhand Slug laden (f\u00fcr PWA)",
+                "description": "Returns the data the member app needs to render the gym: name, contact\ndetails, opening hours, theme, check-in settings, legal URLs and app\nstore links. Responds with 404 (`GYM_NOT_FOUND`) if no gym has this\nslug or its PWA is disabled.",
+                "summary": "Get a gym with its theme and app data",
                 "tags": [
                     "Gym"
                 ],
@@ -2838,7 +2840,8 @@
         "/pwa/gyms/{slug}/theme": {
             "get": {
                 "operationId": "gym.theme",
-                "summary": "Nur Theme-Daten f\u00fcr ein Gym",
+                "description": "Returns only the theme (colors, logo, favicon, custom CSS), so the app\ncan style itself before it loads anything else. Responds with 404 if\nno gym has this slug or its PWA is disabled.",
+                "summary": "Get the theme of a gym",
                 "tags": [
                     "Gym"
                 ],
@@ -2955,7 +2958,8 @@
         "/pwa/gyms/{slug}/manifest": {
             "get": {
                 "operationId": "gym.manifest",
-                "summary": "PWA Manifest f\u00fcr Gym generieren",
+                "description": "Returns the gym-specific web app manifest (name, icons, colors) with the\ncontent type `application/manifest+json`. Responds with 404 if no gym\nhas this slug or its PWA is disabled.",
+                "summary": "Get the web app manifest of a gym",
                 "tags": [
                     "Gym"
                 ],
@@ -3319,7 +3323,8 @@
         "/pwa/gyms/{slug}/related": {
             "get": {
                 "operationId": "gym.related",
-                "summary": "Alle verwandten Gyms anhand des Slugs laden",
+                "description": "Returns all gyms with the PWA enabled that belong to the same owner,\nthe requested gym included, sorted by name, so members can switch\nbetween the locations of a chain. The owner itself is not exposed.\nResponds with 404 if no gym has this slug or its PWA is disabled.",
+                "summary": "List the related gyms of a gym",
                 "tags": [
                     "Gym"
                 ],
