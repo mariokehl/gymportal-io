@@ -208,6 +208,16 @@ abstract class AbstractAuthController extends Controller
         ]);
     }
 
+    /**
+     * Log the member out by revoking the access token of the current request.
+     *
+     * Only the token that authenticated this request is deleted, so sessions
+     * on other devices stay valid. The routes are protected by the Sanctum
+     * guard and the subclass's token ability (e.g. 'member-pwa' or
+     * 'guest-pwa'), so unauthenticated calls are rejected before they get
+     * here; the null-safe call only guards against a missing user and then
+     * answers with success without revoking anything.
+     */
     public function logout(Request $request): JsonResponse
     {
         $request->user()?->currentAccessToken()->delete();

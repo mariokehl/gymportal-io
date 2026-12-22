@@ -198,6 +198,8 @@
         "/pwa/member/logout": {
             "post": {
                 "operationId": "auth.logout",
+                "description": "Only the token that authenticated this request is deleted, so sessions\non other devices stay valid. The routes are protected by the Sanctum\nguard and the subclass's token ability (e.g. 'member-pwa' or\n'guest-pwa'), so unauthenticated calls are rejected before they get\nhere; the null-safe call only guards against a missing user and then\nanswers with success without revoking anything.",
+                "summary": "Log the member out by revoking the access token of the current request",
                 "tags": [
                     "Auth"
                 ],
@@ -1025,6 +1027,8 @@
         "/guests/auth/logout": {
             "post": {
                 "operationId": "guestAuth.logout",
+                "description": "Only the token that authenticated this request is deleted, so sessions\non other devices stay valid. The routes are protected by the Sanctum\nguard and the subclass's token ability (e.g. 'member-pwa' or\n'guest-pwa'), so unauthenticated calls are rejected before they get\nhere; the null-safe call only guards against a missing user and then\nanswers with success without revoking anything.",
+                "summary": "Log the member out by revoking the access token of the current request",
                 "tags": [
                     "GuestAuth"
                 ],
