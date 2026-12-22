@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Guest;
 
-use App\Http\Controllers\Pwa\PwaAuthController;
+use App\Http\Controllers\Auth\AbstractAuthController;
 use App\Http\Requests\Guest\GuestRegisterRequest;
 use App\Models\Gym;
 use App\Models\Member;
@@ -11,7 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 
-class GuestAuthController extends PwaAuthController
+class GuestAuthController extends AbstractAuthController
 {
     public function __construct(
         private GuestService $guestService

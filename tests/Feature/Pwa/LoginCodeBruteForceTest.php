@@ -110,10 +110,11 @@ class LoginCodeBruteForceTest extends TestCase
             ])->assertOk();
         }
 
+        // Answered like a sent code, so the cap does not reveal the account.
         $this->fromNewIp()->postJson('/api/pwa/auth/send-code', [
             'email' => 'test@example.com',
             'gym_slug' => $this->gym->slug,
-        ])->assertStatus(429);
+        ])->assertOk();
 
         $this->assertSame(LoginCodeVerifier::MAX_CODES_PER_HOUR, LoginCode::where('member_id', $this->member->id)->count());
     }
