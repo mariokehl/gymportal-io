@@ -3435,6 +3435,8 @@
         "/pwa/member/profile": {
             "get": {
                 "operationId": "member.profile",
+                "description": "With a full session it returns the complete profile, including phone,\naddress and birth date. With an anonymous session these fields are\nreturned masked (`*_masked`), `is_verified` is `false` and\n`qr_code_enabled` is always `false`.",
+                "summary": "Get the profile of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3673,6 +3675,8 @@
             },
             "put": {
                 "operationId": "member.updateProfile",
+                "description": "Only phone, address, postal code and city can be changed; omitted\nfields stay as they are. Returns the updated member. Needs a full\nsession.",
+                "summary": "Update the contact details of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3725,6 +3729,8 @@
         "/pwa/member/contract": {
             "get": {
                 "operationId": "member.contract",
+                "description": "Returns the membership that is active today, or `null` if there is none.",
+                "summary": "Get the active membership of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3758,6 +3764,8 @@
             },
             "put": {
                 "operationId": "member.updateContract",
+                "description": "Accepts the payment method and, for SEPA, the IBAN and account holder.\nThe member has no contract record these details could be stored on, so\nnothing is changed and `data` is always `null`. Needs a full session.",
+                "summary": "Update the payment details of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3834,6 +3842,8 @@
             },
             "delete": {
                 "operationId": "member.cancelContract",
+                "description": "Cancels the paid membership: the active one, or the paid membership\nlinked to an active free trial. The cancellation is always accepted and\ntakes effect at the next possible date; booked add-ons end with it. The\nmember gets a confirmation email. Responds with 404 if the member has\nno active membership and with 422 if there is no paid membership to\ncancel. Needs a full session.",
+                "summary": "Cancel the membership of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3920,7 +3930,8 @@
         "/pwa/member/memberships": {
             "get": {
                 "operationId": "member.memberships",
-                "summary": "Gibt eine \u00dcbersicht aller Mitgliedschaften zur\u00fcck\n(aktuelle, gratis und bezahlte Mitgliedschaften)",
+                "description": "Returns the current membership and all other memberships, split into\nfree trials and paid memberships. Each membership carries its plan and\nthe withdrawal details under \u00a7 356a BGB (eligibility, deadline,\nwithdrawal date).",
+                "summary": "List the memberships of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -3983,7 +3994,7 @@
                                                         },
                                                         "withdrawal_eligible": {
                                                             "type": "boolean",
-                                                            "description": "Widerrufs-Informationen (gem\u00e4\u00df \u00a7 356a BGB)"
+                                                            "description": "Withdrawal details (\u00a7 356a BGB)"
                                                         },
                                                         "withdrawal_deadline": {
                                                             "type": "null"
@@ -4054,8 +4065,8 @@
         "/pwa/member/gyms": {
             "get": {
                 "operationId": "member.gyms",
-                "description": "Gibt alle Gyms zur\u00fcck, zu denen der Member Zugang hat.\nBei Multi-Gym-Mitgliedschaften k\u00f6nnen das mehrere sein.",
-                "summary": "Alle Gyms des eingeloggten Members abrufen",
+                "description": "Returns all gyms of the owner of the member's gym, with address,\ncontact details, coordinates and opening hours, and the id of the\nmember's own gym as `current_gym_id`. For a chain these are all its\nlocations.",
+                "summary": "List the gyms of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -4154,7 +4165,8 @@
         "/pwa/member/qr-code": {
             "get": {
                 "operationId": "member.generateQrCode",
-                "summary": "QR-Code-Generierung f\u00fcr Mitglieder:\n1. Statischer QR-Code: Zeitstempel-basiert (Standard)\n2. Rolling QR-Code: TOTP-basiert mit konfigurierbarem Intervall",
+                "description": "By default the code holds the member id and a timestamp, signed with\nthe gym's scanner key. With rolling QR codes enabled it holds a\nTOTP-style hash that changes with the gym's interval (3 seconds unless\nconfigured). The code is returned as a string to render\n(`format: string`).\n\nGyms using be-in get a be-in code instead, as a PNG data URI\n(`format: image`) with its expiry and the seconds until the app should\nrefresh it. Responds with 403 if QR codes are disabled for the member\nor be-in denies access, and with 503 if be-in cannot issue a code.\nNeeds a full session.",
+                "summary": "Get the check-in QR code of the logged-in member",
                 "tags": [
                     "Member"
                 ],
@@ -4354,8 +4366,8 @@
         "/pwa/member/contract/withdraw": {
             "post": {
                 "operationId": "member.withdrawContract",
-                "description": "Zweistufiges Verfahren:\nStufe 1: Frontend zeigt Info-Dialog mit \"Weiter\"-Button\nStufe 2: Frontend zeigt Best\u00e4tigungs-Dialog, dieser Endpoint wird aufgerufen\n\nGem\u00e4\u00df \u00a7 356a BGB:\n- Widerrufsfrist: 14 Tage ab Vertragsabschluss\n- Eingangsbest\u00e4tigung auf dauerhaftem Datentr\u00e4ger (E-Mail)\n- Widerrufsgrund darf NICHT abgefragt werden",
-                "summary": "Vertrag widerrufen gem\u00e4\u00df \u00a7 356a BGB",
+                "description": "The app shows an information dialog first and calls this endpoint only\nafter the member confirmed the withdrawal in a second dialog. The\nwithdrawal period is 14 days from the conclusion of the contract. The\nreceipt is confirmed by email, to `confirmation_email` or else to the\nmember's email address. No reason may be asked for.\n\nReturns the withdrawal date, the confirmation address and the refund\namount, if any, with the date the refund is expected. Responds with 404\nif the membership does not belong to the member, with 422 if it can no\nlonger be withdrawn and with 500 if the withdrawal failed. Needs a full\nsession.",
+                "summary": "Withdraw from a membership under \u00a7 356a BGB",
                 "tags": [
                     "Member"
                 ],
