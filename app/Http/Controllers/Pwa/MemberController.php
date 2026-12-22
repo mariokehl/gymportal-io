@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Pwa;
 
 use App\Events\ContractCancelled;
+use App\Exceptions\MembershipAlreadyCancelledException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateProfileRequest;
 use App\Http\Requests\WithdrawContractRequest;
@@ -259,16 +260,28 @@ class MemberController extends Controller
 
         // A cancellation is always accepted; it simply takes effect at the next
         // reachable date instead of being rejected when a deadline has passed.
-        $membership->update([
-            'cancellation_date' => $membership->nextPossibleCancellationDate(),
-            'cancellation_reason' => 'Sonstiges (Ordentliche Kündigung über PWA)',
-            'cancellation_received_at' => now(),
-            'notes' => 'Gekündigt am '.now()->format('d.m.Y H:i'),
-        ]);
+        $effectiveDate = $membership->nextPossibleCancellationDate();
 
-        // Booked add-ons end together with the contract
-        if ($membership->cancellation_date) {
-            $membershipService->cancelBookedAddons($membership, Carbon::parse($membership->cancellation_date));
+        if (! $effectiveDate) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Für diesen Vertrag lässt sich kein Kündigungstermin ermitteln',
+            ], 422);
+        }
+
+        try {
+            $membership = $membershipService->cancelOrdinary(
+                $membership,
+                $effectiveDate,
+                'Sonstiges (Ordentliche Kündigung über PWA)',
+                'Gekündigt am '.now()->format('d.m.Y H:i'),
+            );
+        } catch (MembershipAlreadyCancelledException) {
+            // A double tap or a second device got there first
+            return response()->json([
+                'success' => false,
+                'message' => 'Dein Vertrag ist bereits gekündigt',
+            ], 409);
         }
 
         $mailDispatcher->sendToMember(

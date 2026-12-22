@@ -4,7 +4,12 @@ info:
   version: 1.0.0
   description: >
     Interface for AI agents and automations of one gym. The gym comes from the
-    token, every area has its own read ability.
+    token, every area has its own read and write ability. Write calls without
+    "confirm": true only return a preview and change nothing. Executed writes
+    are limited per token (AGENT_API_WRITES_PER_MINUTE, default 30, and
+    AGENT_API_CONTRACT_CHANGES_PER_DAY for cancellations and pauses, default
+    10); beyond that a write answers 429 write_limit_reached or
+    daily_contract_limit_reached with retry_after, and the gym staff is notified.
 servers:
   - url: https://my.gymportal.io/api/v1/agent
     description: Production
@@ -16,6 +21,10 @@ components:
   parameters:
     memberId: { name: memberId, in: path, required: true, schema: { type: integer } }
   schemas:
+    Confirm:
+      type: object
+      properties:
+        confirm: { type: boolean, description: "false or missing: preview only. true: execute." }
     Error:
       type: object
       properties:

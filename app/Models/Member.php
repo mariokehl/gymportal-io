@@ -87,6 +87,12 @@ class Member extends Authenticatable
     {
         parent::boot();
 
+        // The agent audit log keeps old and new values of writes; they go
+        // with the member.
+        static::deleted(function (Member $member) {
+            AgentApiLog::forgetMember($member);
+        });
+
         static::saving(function ($member) {
             // Capitalize first letter of specific fields
             $fieldsToCapitalize = ['first_name', 'last_name', 'address', 'city'];

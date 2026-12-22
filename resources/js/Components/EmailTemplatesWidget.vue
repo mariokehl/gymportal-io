@@ -72,6 +72,7 @@
                             <!-- <option value="confirmation">Bestätigung</option> -->
                             <!-- <option value="reminder">Erinnerung</option> -->
                             <option value="cancellation">Kündigung</option>
+                            <option value="pause">Vertragspause</option>
                             <!-- <option value="invoice">Rechnung</option> -->
                             <option value="payment_failed">Zahlung fehlgeschlagen</option>
                             <option value="dunning_level_1">Zahlungserinnerung (Mahnstufe 1)</option>
@@ -372,6 +373,7 @@
                             <!-- <option value="confirmation">Bestätigung</option> -->
                             <!-- <option value="reminder">Erinnerung</option> -->
                             <option value="cancellation">Kündigung</option>
+                            <option value="pause">Vertragspause</option>
                             <!-- <option value="invoice">Rechnung</option> -->
                             <option value="payment_failed">Zahlung fehlgeschlagen</option>
                             <option value="dunning_level_1">Zahlungserinnerung (Mahnstufe 1)</option>
@@ -830,6 +832,7 @@ const getTypeLabel = (type) => {
         confirmation: 'Bestätigung',
         reminder: 'Erinnerung',
         cancellation: 'Kündigung',
+        pause: 'Vertragspause',
         invoice: 'Rechnung',
         payment_failed: 'Zahlung fehlgeschlagen',
         dunning_level_1: 'Zahlungserinnerung',
@@ -848,6 +851,7 @@ const getTypeColor = (type) => {
         confirmation: 'bg-info-soft text-info-strong',
         reminder: 'bg-warning-soft text-warning-strong',
         cancellation: 'bg-danger-soft text-danger-strong',
+        pause: 'bg-info-soft text-info-strong',
         invoice: 'bg-purple-100 text-purple-800',
         payment_failed: 'bg-danger-soft text-danger-strong',
         dunning_level_1: 'bg-warning-soft text-warning-strong',
