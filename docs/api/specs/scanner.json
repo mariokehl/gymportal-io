@@ -1,0 +1,823 @@
+{
+    "openapi": "3.1.2",
+    "info": {
+        "title": "gymportal.io Scanner API",
+        "version": "internal",
+        "description": "Internal API of gymportal.io, used by the QR scanner and solarium terminals (Raspberry Pi).\n\n**No stability guarantee:** these endpoints change together with their clients and without notice. For integrations, use the sign-up API or the agent API.\n\nGenerated from the code. Response schemas are incomplete where the code builds responses from untyped arrays."
+    },
+    "servers": [
+        {
+            "url": "https://my.gymportal.io/api/scanner",
+            "description": "Production"
+        }
+    ],
+    "paths": {
+        "/ping": {
+            "get": {
+                "operationId": "scanner.ping",
+                "description": "Route: GET /api/scanner/ping\n\nCache-first heartbeat: writes a timestamp to the cache on every ping,\nbut updates the DB (last_seen_at) at most once per 60 minutes.",
+                "summary": "Scanner reports itself as online",
+                "tags": [
+                    "Scanner"
+                ],
+                "parameters": [
+                    {
+                        "name": "scanner",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "const": "ok"
+                                        }
+                                    },
+                                    "required": [
+                                        "status"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/verify-membership": {
+            "get": {
+                "operationId": "scanner.verifyMembership",
+                "description": "Route: GET /api/scanner/verify-membership\n\nThe scanner client reads the decision from the status code, so these are\npart of the contract: 200 carries the decision in the body, 400 marks a\nmalformed scan, 403 a deliberate denial, 404 an unknown member or card\n(including one belonging to another gym), 500 an unexpected failure.",
+                "summary": "Scanner checks whether the membership is valid",
+                "tags": [
+                    "Scanner"
+                ],
+                "parameters": [
+                    {
+                        "name": "scan_type",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "qr_code",
+                                "nfc_card",
+                                "rolling_qr",
+                                "guest_service"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "member_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "nfc_card_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "guest_qr",
+                        "in": "query",
+                        "description": "The raw guest QR code; its authenticity is checked here, not on the device.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 1000
+                        }
+                    },
+                    {
+                        "name": "scanner",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "500": {
+                        "description": ""
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "Leistung nicht gebucht",
+                                                        "Add-ons stehen nur Mitgliedern zur Verf\u00fcgung",
+                                                        "Ger\u00e4t ist mit keiner Leistung verkn\u00fcpft",
+                                                        "Zugang verweigert"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "access_allowed",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "service_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {
+                                                    "type": "string",
+                                                    "const": "guest_service"
+                                                },
+                                                "message": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "Keine Tageskarte und keine Eintritte vorhanden",
+                                                                "Zugang gew\u00e4hrt (Mehrfachkarte)",
+                                                                "Zugang gew\u00e4hrt (Tageskarte)",
+                                                                "Zugang zum Solarium gew\u00e4hrt",
+                                                                "Keine Solarium-Minuten vorhanden",
+                                                                "Solarium erst ab 18 Jahren"
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "access_allowed",
+                                                "service_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "service_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {
+                                                    "type": "string",
+                                                    "const": "guest_service"
+                                                },
+                                                "message": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "enum": [
+                                                        "Gast-QR-Code bereits verwendet",
+                                                        "Gast-QR-Code abgelaufen, bitte in der App neu laden",
+                                                        "Gast-QR-Code ung\u00fcltig",
+                                                        "Wallet-Pass ung\u00fcltig oder gesperrt",
+                                                        "Veralteter Gast-QR-Code, bitte in der App neu laden",
+                                                        null
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "access_allowed",
+                                                "service_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "active": {
+                                                    "type": "boolean"
+                                                },
+                                                "membership_expires": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {},
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Zugang gew\u00e4hrt"
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "active",
+                                                "membership_expires",
+                                                "access_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "active": {
+                                                    "type": "boolean"
+                                                },
+                                                "membership_expires": {
+                                                    "type": "null"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {},
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Zugang gew\u00e4hrt (Gastzugang)"
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "active",
+                                                "membership_expires",
+                                                "access_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "active": {
+                                                    "type": "boolean"
+                                                },
+                                                "membership_expires": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {},
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Zugang bereits gew\u00e4hrt"
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "active",
+                                                "membership_expires",
+                                                "access_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "active": {
+                                                    "type": "boolean"
+                                                },
+                                                "membership_expires": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date-time"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {},
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Zugang bereits gew\u00e4hrt"
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "active",
+                                                "membership_expires",
+                                                "access_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "service_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {
+                                                    "type": "string",
+                                                    "const": "guest_service"
+                                                },
+                                                "services": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "solarium_minutes": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "visit_card_entries": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "day_pass_valid_until": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "solarium_minutes",
+                                                                "visit_card_entries",
+                                                                "day_pass_valid_until"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "solarium_minutes": {
+                                                                    "type": "integer",
+                                                                    "const": 0
+                                                                },
+                                                                "visit_card_entries": {
+                                                                    "type": "integer",
+                                                                    "const": 0
+                                                                },
+                                                                "day_pass_valid_until": {
+                                                                    "type": "null"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "solarium_minutes",
+                                                                "visit_card_entries",
+                                                                "day_pass_valid_until"
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                "member": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "first_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "last_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "member_number": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "first_name",
+                                                        "last_name",
+                                                        "member_number"
+                                                    ]
+                                                },
+                                                "message": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "Keine Tageskarte und keine Eintritte vorhanden",
+                                                                "Zugang gew\u00e4hrt (Mehrfachkarte)",
+                                                                "Zugang gew\u00e4hrt (Tageskarte)",
+                                                                "Zugang zum Solarium gew\u00e4hrt",
+                                                                "Keine Solarium-Minuten vorhanden",
+                                                                "Solarium erst ab 18 Jahren"
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "access_allowed",
+                                                "service_allowed",
+                                                "scan_type",
+                                                "services",
+                                                "member",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "access_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "service_allowed": {
+                                                    "type": "boolean"
+                                                },
+                                                "scan_type": {
+                                                    "type": "string",
+                                                    "const": "guest_service"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Zugang bereits gew\u00e4hrt"
+                                                }
+                                            },
+                                            "required": [
+                                                "member_id",
+                                                "access_allowed",
+                                                "service_allowed",
+                                                "scan_type",
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": ""
+                    },
+                    "400": {
+                        "description": ""
+                    }
+                }
+            }
+        },
+        "/verify-member": {
+            "get": {
+                "operationId": "scanner.verifyMember",
+                "description": "Route: GET /api/scanner/verify-member\n\nThe device holds only its own SECRET_KEY and therefore cannot verify a\ncode signed by a sibling location. This endpoint does it centrally: the\nmember is looked up across the scanner's organisation and the hash is\nchecked against the key of the member's own location.\n\nAnswers with a bare {\"valid\": true|false}. Authenticity is not access \u2014\nwhether the member may enter is still decided by verify-membership.\nEvery failure reads the same on the wire, so a caller cannot tell an\nunknown member from a forged hash.",
+                "summary": "Scanner asks whether a scanned code is genuine",
+                "tags": [
+                    "Scanner"
+                ],
+                "parameters": [
+                    {
+                        "name": "member_id",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "hash",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "timestamp",
+                        "in": "query",
+                        "schema": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "scanner",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "valid": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "valid"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/pending-solarium-redemptions": {
+            "get": {
+                "operationId": "scanner.pendingSolariumRedemptions",
+                "description": "Route: GET /api/scanner/pending-solarium-redemptions\n\nhas_recent_checkins tells the terminal to poll more frequently because\na guest has just scanned at a solarium of this gym.",
+                "summary": "Solarium terminal fetches the redemptions it has to switch",
+                "tags": [
+                    "Scanner"
+                ],
+                "parameters": [
+                    {
+                        "name": "scanner",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "redemptions": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "member_id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "minutes": {
+                                                        "type": "integer"
+                                                    },
+                                                    "created_at": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "member_id",
+                                                    "minutes",
+                                                    "created_at"
+                                                ]
+                                            }
+                                        },
+                                        "has_recent_checkins": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "redemptions",
+                                        "has_recent_checkins"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Dieses Ger\u00e4t ist kein Solarium."
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/pending-solarium-redemptions/{id}/acknowledge": {
+            "post": {
+                "operationId": "scanner.acknowledgeSolariumRedemption",
+                "description": "Route: POST /api/scanner/pending-solarium-redemptions/{id}/acknowledge",
+                "summary": "Solarium terminal confirms a redemption. \"failed\" returns the reserved\nminutes to the guest",
+                "tags": [
+                    "Scanner"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "status": {
+                                        "type": "string",
+                                        "enum": [
+                                            "completed",
+                                            "failed"
+                                        ]
+                                    },
+                                    "reason": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 255
+                                    },
+                                    "scanner": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "status"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "status": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "status"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Einl\u00f6sung ist nicht mehr offen"
+                                        },
+                                        "current_status": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "error",
+                                        "current_status"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Einl\u00f6sung nicht gefunden"
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Dieses Ger\u00e4t ist kein Solarium."
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Validation failed"
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -25,9 +25,9 @@ unit-tests:
   script:
     - php artisan config:clear
     - php artisan test
-    # The committed internal API description must match the code.
-    - php artisan api-docs:export --path=/tmp/internal.json
-    - diff -q docs/api/specs/internal.json /tmp/internal.json || { echo "docs/api/specs/internal.json is outdated, run 'ddev composer api-docs'"; exit 1; }
+    # The committed generated API descriptions must match the code.
+    - php artisan api-docs:export --dir=/tmp/api-specs
+    - for f in /tmp/api-specs/*.json; do diff -q "docs/api/specs/$(basename "$f")" "$f" || { echo "docs/api/specs/$(basename "$f") is missing or outdated, run 'ddev composer api-docs'"; exit 1; }; done
   cache:
     key: ${CI_COMMIT_REF_SLUG}
     paths:

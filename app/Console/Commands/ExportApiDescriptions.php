@@ -2,26 +2,28 @@
 
 namespace App\Console\Commands;
 
+use App\Providers\ApiDocsServiceProvider;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Exports the internal API description (docs/api/specs/internal.json).
+ * Exports the generated API descriptions (docs/api/specs/<name>.json), one per
+ * API registered in ApiDocsServiceProvider.
  *
  * Scramble reads the column types of the models from the database. To get the
- * same file on every machine and in CI, the export runs against a fresh
+ * same files on every machine and in CI, the export runs against a fresh
  * in-memory SQLite database with all migrations, never against the configured
  * database.
  */
-class ExportInternalApiDescription extends Command
+class ExportApiDescriptions extends Command
 {
     private const CONNECTION = 'api_docs';
 
     protected $signature = 'api-docs:export
-        {--path=docs/api/specs/internal.json : Where to write the OpenAPI document}';
+        {--dir=docs/api/specs : Directory to write the OpenAPI documents to}';
 
-    protected $description = 'Export the internal API description (needs the dev dependency dedoc/scramble)';
+    protected $description = 'Export the generated API descriptions (needs the dev dependency dedoc/scramble)';
 
     public function handle(): int
     {
@@ -45,9 +47,22 @@ class ExportInternalApiDescription extends Command
 
         $this->callSilently('migrate', ['--database' => self::CONNECTION, '--force' => true]);
 
-        return $this->call('scramble:export', [
-            '--api' => 'internal',
-            '--path' => $this->option('path'),
-        ]);
+        $dir = rtrim($this->option('dir'), '/');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        foreach (array_keys(ApiDocsServiceProvider::APIS) as $api) {
+            $result = $this->call('scramble:export', [
+                '--api' => $api,
+                '--path' => "{$dir}/{$api}.json",
+            ]);
+
+            if ($result !== self::SUCCESS) {
+                return $result;
+            }
+        }
+
+        return self::SUCCESS;
     }
 }
