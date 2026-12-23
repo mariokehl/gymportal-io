@@ -1,0 +1,3044 @@
+{
+    "openapi": "3.1.2",
+    "info": {
+        "title": "gymportal.io Member PWA API",
+        "version": "internal",
+        "description": "Internal API of gymportal.io, used by the member PWA and the branded app.\n\n**No stability guarantee:** these endpoints change together with their clients and without notice. For integrations, use the sign-up API or the agent API.\n\nGenerated from the code. Response schemas are incomplete where the code builds responses from untyped arrays."
+    },
+    "servers": [
+        {
+            "url": "https://my.gymportal.io/api/pwa",
+            "description": "Production"
+        }
+    ],
+    "paths": {
+        "/auth/send-code": {
+            "post": {
+                "operationId": "auth.sendLoginCode",
+                "description": "Validates the email address and gym slug, resolves the gym within the\nsubclass's gym filter scope and looks up the member via findMembers()\n(in that gym only, unless a subclass widens the search). Requests are\nrate limited per IP and email address (3 attempts per\nminute). To prevent account enumeration, unknown and ineligible\naccounts receive the same response as a successfully sent code.\nSubclasses can intercept the flow via beforeSendLoginCode() before\nthe code is created and mailed; a JSON response from that hook is\nreturned as is.",
+                "summary": "Request a one-time login code for a member of the given gym",
+                "tags": [
+                    "Auth"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "email": {
+                                        "type": "string",
+                                        "format": "email"
+                                    },
+                                    "gym_slug": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "email",
+                                    "gym_slug"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/auth/verify-code": {
+            "post": {
+                "operationId": "auth.verifyCode",
+                "description": "Validates the email address, the six-character code and the gym slug,\nresolves the gym within the subclass's gym filter scope and looks up\nthe member via findMembers(); when several accounts match, the one\nwith the most recently issued code is checked. Failed attempts are rate limited per IP\nand email address (5 attempts per minute); the limit is cleared after\na successful login. An unknown email address gets the same answer as\na wrong code, so the endpoint cannot be used to find out who has an\naccount. The code check runs through verifyLoginCode(), which\nsubclasses can override (e.g. for static codes).\n\nOn success, a Sanctum token with the abilities [tokenScope(), 'full']\nand the expiration from tokenExpiration() is created, then the\nafterVerifyCode() hook runs (e.g. for device registration).",
+                "summary": "Verify a login code and issue a full-session API token",
+                "tags": [
+                    "Auth"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "email": {
+                                        "type": "string",
+                                        "format": "email"
+                                    },
+                                    "code": {
+                                        "type": "string",
+                                        "minLength": 6,
+                                        "maxLength": 6
+                                    },
+                                    "gym_slug": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "email",
+                                    "code",
+                                    "gym_slug"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/auth/link-contract-anonymous": {
+            "post": {
+                "operationId": "auth.linkContractAnonymous",
+                "summary": "Link a contract anonymously using email and birth date.\nReturns a limited anonymous token with masked member data",
+                "tags": [
+                    "Auth"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "email": {
+                                        "type": "string",
+                                        "format": "email"
+                                    },
+                                    "birth_date": {
+                                        "type": "string",
+                                        "format": "date-time"
+                                    },
+                                    "gym_slug": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "email",
+                                    "birth_date",
+                                    "gym_slug"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/member/logout": {
+            "post": {
+                "operationId": "auth.logout",
+                "description": "Only the token that authenticated this request is deleted, so sessions\non other devices stay valid. The routes are protected by the Sanctum\nguard and the subclass's token ability (e.g. 'member-pwa' or\n'guest-pwa'), so unauthenticated calls are rejected before they get\nhere; the null-safe call only guards against a missing user and then\nanswers with success without revoking anything.",
+                "summary": "Log the member out by revoking the access token of the current request",
+                "tags": [
+                    "Auth"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Logout erfolgreich"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/upgrade-session": {
+            "post": {
+                "operationId": "auth.upgradeSession",
+                "summary": "Upgrade an anonymous session to a full session using verification code",
+                "tags": [
+                    "Auth"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "code": {
+                                        "type": "string",
+                                        "minLength": 6,
+                                        "maxLength": 6
+                                    },
+                                    "gym_slug": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "code",
+                                    "gym_slug"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/checkin/latest": {
+            "get": {
+                "operationId": "checkIn.getLatest",
+                "summary": "Get the latest active check-in for the authenticated member",
+                "tags": [
+                    "CheckIn"
+                ],
+                "responses": {
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Fehler beim Abrufen des Check-Ins"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "member_id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "gym_id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "check_in_time": {
+                                                            "type": "string",
+                                                            "format": "date-time"
+                                                        },
+                                                        "check_out_time": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "format": "date-time"
+                                                        },
+                                                        "check_in_method": {
+                                                            "type": "string"
+                                                        },
+                                                        "check_in_method_text": {
+                                                            "type": "string"
+                                                        },
+                                                        "duration": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "duration_formatted": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "type": "string"
+                                                                },
+                                                                {
+                                                                    "type": "string",
+                                                                    "enum": [
+                                                                        "Noch anwesend"
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        },
+                                                        "created_at": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "format": "date-time"
+                                                        },
+                                                        "updated_at": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "format": "date-time"
+                                                        },
+                                                        "gym": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "name": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "name"
+                                                            ]
+                                                        },
+                                                        "member": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "first_name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "last_name": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "first_name",
+                                                                "last_name"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "member_id",
+                                                        "gym_id",
+                                                        "check_in_time",
+                                                        "check_out_time",
+                                                        "check_in_method",
+                                                        "check_in_method_text",
+                                                        "duration",
+                                                        "duration_formatted",
+                                                        "created_at",
+                                                        "updated_at",
+                                                        "gym",
+                                                        "member"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "data"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "data": {
+                                                    "type": "null"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Kein aktiver Check-In gefunden"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "data",
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/checkin/{id}/end": {
+            "post": {
+                "operationId": "checkIn.endCheckin",
+                "summary": "End a check-in by setting the check_out_time",
+                "tags": [
+                    "CheckIn"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Fehler beim Beenden des Check-Ins"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Check-In erfolgreich beendet"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "member_id": {
+                                                    "type": "integer"
+                                                },
+                                                "gym_id": {
+                                                    "type": "integer"
+                                                },
+                                                "check_in_time": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "check_out_time": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date-time"
+                                                },
+                                                "check_in_method": {
+                                                    "type": "string"
+                                                },
+                                                "check_in_method_text": {
+                                                    "type": "string"
+                                                },
+                                                "duration": {
+                                                    "type": [
+                                                        "number",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "duration_formatted": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "Noch anwesend"
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                "created_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date-time"
+                                                },
+                                                "updated_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date-time"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "member_id",
+                                                "gym_id",
+                                                "check_in_time",
+                                                "check_out_time",
+                                                "check_in_method",
+                                                "check_in_method_text",
+                                                "duration",
+                                                "duration_formatted",
+                                                "created_at",
+                                                "updated_at"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Check-In kann nur innerhalb von 6 Stunden beendet werden"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Check-In nicht gefunden oder bereits beendet"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/checkin/toggle": {
+            "post": {
+                "operationId": "checkIn.toggleAtStation",
+                "description": "Route: POST /api/pwa/member/checkin/toggle\n\nFor gyms running without scanner hardware: a sheet at the counter carries\na static QR code holding the PWA URL plus the gym's station token. The\nmember scans it with their own phone, the PWA opens on an authenticated\nsession and posts here.\n\nThe token authenticates the *station*, never the member \u2014 the member is\nwhoever the bearer token says. A photographed code therefore lets nobody\ncheck in as anyone else; it only lets its holder check *themselves* in\nfrom elsewhere, which is why a gym that needs proof of presence has to\nkeep its scanner hardware.\n\nDirection is decided server-side from the member's open check-in, so one\nprinted code covers both check-in and check-out.",
+                "summary": "Check in or out by scanning the printed station code",
+                "tags": [
+                    "CheckIn"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StationCheckInRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Check-in fehlgeschlagen. Bitte versuche es erneut."
+                                        },
+                                        "error_code": {
+                                            "type": "string",
+                                            "const": "CHECKIN_FAILED"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "error_code"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Dieser Check-in-Code ist ung\u00fcltig. Bitte wende dich an das Studio-Team."
+                                        },
+                                        "error_code": {
+                                            "type": "string",
+                                            "const": "INVALID_STATION"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "error_code"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Zu viele Versuche. Bitte warte einen Moment."
+                                        },
+                                        "error_code": {
+                                            "type": "string",
+                                            "const": "TOO_MANY_ATTEMPTS"
+                                        },
+                                        "retry_after": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "error_code",
+                                        "retry_after"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/gyms": {
+            "get": {
+                "operationId": "gym.index",
+                "description": "Returns id, name, slug, logo and primary color of each gym, sorted by\nname, for a gym picker.",
+                "summary": "List all gyms with the PWA enabled",
+                "tags": [
+                    "Gym"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "slug": {
+                                                        "type": "string"
+                                                    },
+                                                    "logo_url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "primary_color": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "name",
+                                                    "slug",
+                                                    "logo_url",
+                                                    "primary_color"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/gyms/{slug}": {
+            "get": {
+                "operationId": "gym.show",
+                "description": "Returns the data the member app needs to render the gym: name, contact\ndetails, opening hours, theme, check-in settings, legal URLs and app\nstore links. Responds with 404 (`GYM_NOT_FOUND`) if no gym has this\nslug or its PWA is disabled.",
+                "summary": "Get a gym with its theme and app data",
+                "tags": [
+                    "Gym"
+                ],
+                "parameters": [
+                    {
+                        "name": "slug",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "slug": {
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "logo": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "logo_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "email": {
+                                                    "type": "string"
+                                                },
+                                                "phone": {
+                                                    "type": "string"
+                                                },
+                                                "address": {
+                                                    "type": "string"
+                                                },
+                                                "city": {
+                                                    "type": "string"
+                                                },
+                                                "postal_code": {
+                                                    "type": "string"
+                                                },
+                                                "website": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "opening_hours": {
+                                                    "type": [
+                                                        "array",
+                                                        "null"
+                                                    ],
+                                                    "items": {}
+                                                },
+                                                "social_media": {
+                                                    "type": [
+                                                        "array",
+                                                        "null"
+                                                    ],
+                                                    "items": {}
+                                                },
+                                                "theme": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "primary_color": {
+                                                            "type": "string"
+                                                        },
+                                                        "secondary_color": {
+                                                            "type": "string"
+                                                        },
+                                                        "accent_color": {
+                                                            "type": "string"
+                                                        },
+                                                        "background_color": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "text_color": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "logo_url": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "favicon_url": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "custom_css": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "primary_color",
+                                                        "secondary_color",
+                                                        "accent_color",
+                                                        "background_color",
+                                                        "text_color",
+                                                        "logo_url",
+                                                        "favicon_url",
+                                                        "custom_css"
+                                                    ]
+                                                },
+                                                "pwa_enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "legal_urls": {
+                                                    "type": "object",
+                                                    "additionalProperties": {}
+                                                },
+                                                "rolling_qr_enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "rolling_qr_interval": {
+                                                    "type": "integer"
+                                                },
+                                                "checkin_provider": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "be_in",
+                                                        "gymportal-io"
+                                                    ]
+                                                },
+                                                "pwa_login_disabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "app_store_links": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "name",
+                                                "slug",
+                                                "description",
+                                                "logo",
+                                                "logo_url",
+                                                "email",
+                                                "phone",
+                                                "address",
+                                                "city",
+                                                "postal_code",
+                                                "website",
+                                                "opening_hours",
+                                                "social_media",
+                                                "theme",
+                                                "pwa_enabled",
+                                                "legal_urls",
+                                                "rolling_qr_enabled",
+                                                "rolling_qr_interval",
+                                                "checkin_provider",
+                                                "pwa_login_disabled",
+                                                "app_store_links"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Gym nicht gefunden oder PWA nicht aktiviert"
+                                        },
+                                        "error_code": {
+                                            "type": "string",
+                                            "const": "GYM_NOT_FOUND"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "error_code"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/gyms/{slug}/theme": {
+            "get": {
+                "operationId": "gym.theme",
+                "description": "Returns only the theme (colors, logo, favicon, custom CSS), so the app\ncan style itself before it loads anything else. Responds with 404 if\nno gym has this slug or its PWA is disabled.",
+                "summary": "Get the theme of a gym",
+                "tags": [
+                    "Gym"
+                ],
+                "parameters": [
+                    {
+                        "name": "slug",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "primary_color": {
+                                                    "type": "string"
+                                                },
+                                                "secondary_color": {
+                                                    "type": "string"
+                                                },
+                                                "accent_color": {
+                                                    "type": "string"
+                                                },
+                                                "background_color": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "text_color": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "logo_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "favicon_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "custom_css": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "primary_color",
+                                                "secondary_color",
+                                                "accent_color",
+                                                "background_color",
+                                                "text_color",
+                                                "logo_url",
+                                                "favicon_url",
+                                                "custom_css"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Gym nicht gefunden"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/gyms/{slug}/manifest": {
+            "get": {
+                "operationId": "gym.manifest",
+                "description": "Returns the gym-specific web app manifest (name, icons, colors) with the\ncontent type `application/manifest+json`. Responds with 404 if no gym\nhas this slug or its PWA is disabled.",
+                "summary": "Get the web app manifest of a gym",
+                "tags": [
+                    "Gym"
+                ],
+                "parameters": [
+                    {
+                        "name": "slug",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "type": "string"
+                                        },
+                                        "short_name": {
+                                            "type": "string"
+                                        },
+                                        "description": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "start_url": {
+                                            "type": "string"
+                                        },
+                                        "display": {
+                                            "type": "string",
+                                            "const": "standalone"
+                                        },
+                                        "background_color": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "theme_color": {
+                                            "type": "string"
+                                        },
+                                        "orientation": {
+                                            "type": "string",
+                                            "const": "portrait-primary"
+                                        },
+                                        "scope": {
+                                            "type": "string"
+                                        },
+                                        "categories": {
+                                            "type": "array",
+                                            "prefixItems": [
+                                                {
+                                                    "type": "string",
+                                                    "const": "fitness"
+                                                },
+                                                {
+                                                    "type": "string",
+                                                    "const": "lifestyle"
+                                                },
+                                                {
+                                                    "type": "string",
+                                                    "const": "sports"
+                                                }
+                                            ],
+                                            "minItems": 3,
+                                            "maxItems": 3
+                                        },
+                                        "lang": {
+                                            "type": "string",
+                                            "const": "de"
+                                        },
+                                        "icons": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "src": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "sizes": {
+                                                                    "type": "string",
+                                                                    "const": "192x192"
+                                                                },
+                                                                "type": {
+                                                                    "type": "string",
+                                                                    "const": "image/png"
+                                                                },
+                                                                "purpose": {
+                                                                    "type": "string",
+                                                                    "const": "any"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "src",
+                                                                "sizes",
+                                                                "type",
+                                                                "purpose"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "src": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "sizes": {
+                                                                    "type": "string",
+                                                                    "const": "512x512"
+                                                                },
+                                                                "type": {
+                                                                    "type": "string",
+                                                                    "const": "image/png"
+                                                                },
+                                                                "purpose": {
+                                                                    "type": "string",
+                                                                    "const": "any maskable"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "src",
+                                                                "sizes",
+                                                                "type",
+                                                                "purpose"
+                                                            ]
+                                                        }
+                                                    ],
+                                                    "minItems": 2,
+                                                    "maxItems": 2
+                                                },
+                                                {
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "src": {
+                                                                    "type": "string",
+                                                                    "const": "/pwa-192x192.png"
+                                                                },
+                                                                "sizes": {
+                                                                    "type": "string",
+                                                                    "const": "192x192"
+                                                                },
+                                                                "type": {
+                                                                    "type": "string",
+                                                                    "const": "image/png"
+                                                                },
+                                                                "purpose": {
+                                                                    "type": "string",
+                                                                    "const": "any"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "src",
+                                                                "sizes",
+                                                                "type",
+                                                                "purpose"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "src": {
+                                                                    "type": "string",
+                                                                    "const": "/pwa-512x512.png"
+                                                                },
+                                                                "sizes": {
+                                                                    "type": "string",
+                                                                    "const": "512x512"
+                                                                },
+                                                                "type": {
+                                                                    "type": "string",
+                                                                    "const": "image/png"
+                                                                },
+                                                                "purpose": {
+                                                                    "type": "string",
+                                                                    "const": "any maskable"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "src",
+                                                                "sizes",
+                                                                "type",
+                                                                "purpose"
+                                                            ]
+                                                        }
+                                                    ],
+                                                    "minItems": 2,
+                                                    "maxItems": 2
+                                                }
+                                            ]
+                                        },
+                                        "shortcuts": {
+                                            "type": "array",
+                                            "prefixItems": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "name": {
+                                                            "type": "string",
+                                                            "const": "QR-Code anzeigen"
+                                                        },
+                                                        "short_name": {
+                                                            "type": "string",
+                                                            "const": "QR-Code"
+                                                        },
+                                                        "description": {
+                                                            "type": "string",
+                                                            "const": "QR-Code f\u00fcr Zugangskontrolle anzeigen"
+                                                        },
+                                                        "url": {
+                                                            "type": "string"
+                                                        },
+                                                        "icons": {
+                                                            "type": "array",
+                                                            "prefixItems": [
+                                                                {
+                                                                    "type": "object",
+                                                                    "properties": {
+                                                                        "src": {
+                                                                            "type": "string",
+                                                                            "const": "/icons/qr-icon.png"
+                                                                        },
+                                                                        "sizes": {
+                                                                            "type": "string",
+                                                                            "const": "96x96"
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "src",
+                                                                        "sizes"
+                                                                    ]
+                                                                }
+                                                            ],
+                                                            "minItems": 1,
+                                                            "maxItems": 1
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "name",
+                                                        "short_name",
+                                                        "description",
+                                                        "url",
+                                                        "icons"
+                                                    ]
+                                                },
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "name": {
+                                                            "type": "string",
+                                                            "const": "Profil bearbeiten"
+                                                        },
+                                                        "short_name": {
+                                                            "type": "string",
+                                                            "const": "Profil"
+                                                        },
+                                                        "description": {
+                                                            "type": "string",
+                                                            "const": "Pers\u00f6nliche Daten verwalten"
+                                                        },
+                                                        "url": {
+                                                            "type": "string"
+                                                        },
+                                                        "icons": {
+                                                            "type": "array",
+                                                            "prefixItems": [
+                                                                {
+                                                                    "type": "object",
+                                                                    "properties": {
+                                                                        "src": {
+                                                                            "type": "string",
+                                                                            "const": "/icons/profile-icon.png"
+                                                                        },
+                                                                        "sizes": {
+                                                                            "type": "string",
+                                                                            "const": "96x96"
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "src",
+                                                                        "sizes"
+                                                                    ]
+                                                                }
+                                                            ],
+                                                            "minItems": 1,
+                                                            "maxItems": 1
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "name",
+                                                        "short_name",
+                                                        "description",
+                                                        "url",
+                                                        "icons"
+                                                    ]
+                                                }
+                                            ],
+                                            "minItems": 2,
+                                            "maxItems": 2
+                                        }
+                                    },
+                                    "required": [
+                                        "name",
+                                        "short_name",
+                                        "description",
+                                        "start_url",
+                                        "display",
+                                        "background_color",
+                                        "theme_color",
+                                        "orientation",
+                                        "scope",
+                                        "categories",
+                                        "lang",
+                                        "icons",
+                                        "shortcuts"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Gym nicht gefunden"
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/gyms/{slug}/related": {
+            "get": {
+                "operationId": "gym.related",
+                "description": "Returns all gyms with the PWA enabled that belong to the same owner,\nthe requested gym included, sorted by name, so members can switch\nbetween the locations of a chain. The owner itself is not exposed.\nResponds with 404 if no gym has this slug or its PWA is disabled.",
+                "summary": "List the related gyms of a gym",
+                "tags": [
+                    "Gym"
+                ],
+                "parameters": [
+                    {
+                        "name": "slug",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "integer"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "slug": {
+                                                        "type": "string"
+                                                    },
+                                                    "address": {
+                                                        "type": "string"
+                                                    },
+                                                    "postal_code": {
+                                                        "type": "string"
+                                                    },
+                                                    "city": {
+                                                        "type": "string"
+                                                    },
+                                                    "logo_url": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "primary_color": {
+                                                        "type": "string"
+                                                    },
+                                                    "website": {
+                                                        "type": [
+                                                            "string",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "name",
+                                                    "slug",
+                                                    "address",
+                                                    "postal_code",
+                                                    "city",
+                                                    "logo_url",
+                                                    "primary_color",
+                                                    "website"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Gym nicht gefunden"
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/member/profile": {
+            "get": {
+                "operationId": "member.profile",
+                "description": "With a full session it returns the complete profile, including phone,\naddress and birth date. With an anonymous session these fields are\nreturned masked (`*_masked`), `is_verified` is `false` and\n`qr_code_enabled` is always `false`.",
+                "summary": "Get the profile of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "string"
+                                                        },
+                                                        "member_number": {
+                                                            "type": "string"
+                                                        },
+                                                        "first_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "last_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "email": {
+                                                            "type": "string"
+                                                        },
+                                                        "phone_masked": {
+                                                            "type": "string"
+                                                        },
+                                                        "address_masked": {
+                                                            "type": "string"
+                                                        },
+                                                        "postal_code_masked": {
+                                                            "type": "string"
+                                                        },
+                                                        "city_masked": {
+                                                            "type": "string"
+                                                        },
+                                                        "birth_date_masked": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "avatar_url": {
+                                                            "type": "null"
+                                                        },
+                                                        "joined_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "gym": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "slug": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "name",
+                                                                "slug"
+                                                            ]
+                                                        },
+                                                        "is_verified": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "qr_code_enabled": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "member_number",
+                                                        "first_name",
+                                                        "last_name",
+                                                        "email",
+                                                        "phone_masked",
+                                                        "address_masked",
+                                                        "postal_code_masked",
+                                                        "city_masked",
+                                                        "birth_date_masked",
+                                                        "status",
+                                                        "avatar_url",
+                                                        "joined_date",
+                                                        "gym",
+                                                        "is_verified",
+                                                        "qr_code_enabled"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "data"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "string"
+                                                        },
+                                                        "member_number": {
+                                                            "type": "string"
+                                                        },
+                                                        "first_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "last_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "email": {
+                                                            "type": "string"
+                                                        },
+                                                        "phone": {
+                                                            "type": "string"
+                                                        },
+                                                        "address": {
+                                                            "type": "string"
+                                                        },
+                                                        "postal_code": {
+                                                            "type": "string"
+                                                        },
+                                                        "city": {
+                                                            "type": "string"
+                                                        },
+                                                        "birth_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "avatar_url": {
+                                                            "type": "null"
+                                                        },
+                                                        "joined_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "gym": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "slug": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "name",
+                                                                "slug"
+                                                            ]
+                                                        },
+                                                        "is_verified": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "qr_code_enabled": {
+                                                            "type": [
+                                                                "string",
+                                                                "boolean"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "member_number",
+                                                        "first_name",
+                                                        "last_name",
+                                                        "email",
+                                                        "phone",
+                                                        "address",
+                                                        "postal_code",
+                                                        "city",
+                                                        "birth_date",
+                                                        "status",
+                                                        "avatar_url",
+                                                        "joined_date",
+                                                        "gym",
+                                                        "is_verified",
+                                                        "qr_code_enabled"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "data"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            },
+            "put": {
+                "operationId": "member.updateProfile",
+                "description": "Only phone, address, postal code and city can be changed; omitted\nfields stay as they are. Returns the updated member. Needs a full\nsession.",
+                "summary": "Update the contact details of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateProfileRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Profil erfolgreich aktualisiert"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/member/contract": {
+            "get": {
+                "operationId": "member.contract",
+                "description": "Returns the membership that is active today, or `null` if there is none.",
+                "summary": "Get the active membership of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            },
+            "put": {
+                "operationId": "member.updateContract",
+                "description": "Accepts the payment method and, for SEPA, the IBAN and account holder.\nThe member has no contract record these details could be stored on, so\nnothing is changed and `data` is always `null`. Needs a full session.",
+                "summary": "Update the payment details of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "payment_method": {
+                                        "type": "string",
+                                        "enum": [
+                                            "sepa",
+                                            "credit_card",
+                                            "bank_transfer"
+                                        ]
+                                    },
+                                    "iban": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "account_holder": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "payment_method"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Zahlungsdaten erfolgreich aktualisiert"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "member.cancelContract",
+                "description": "Cancels the paid membership: the active one, or the paid membership\nlinked to an active free trial. The cancellation is always accepted and\ntakes effect at the next possible date; booked add-ons end with it. The\nmember gets a confirmation email. Responds with 404 if the member has\nno active membership and with 422 if there is no paid membership to\ncancel. Needs a full session.",
+                "summary": "Cancel the membership of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Vertrag erfolgreich gek\u00fcndigt"
+                                        },
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Keine k\u00fcndigbare Mitgliedschaft gefunden"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Keine aktive Mitgliedschaft gefunden"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/memberships": {
+            "get": {
+                "operationId": "member.memberships",
+                "description": "Returns the current membership and all other memberships, split into\nfree trials and paid memberships. Each membership carries its plan and\nthe withdrawal details under \u00a7 356a BGB (eligibility, deadline,\nwithdrawal date).",
+                "summary": "List the memberships of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "current": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "status_text": {
+                                                            "type": "string"
+                                                        },
+                                                        "start_date": {
+                                                            "type": "string"
+                                                        },
+                                                        "end_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "cancellation_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "is_free_trial": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "plan": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/MembershipPlan"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "withdrawal_eligible": {
+                                                            "type": "boolean",
+                                                            "description": "Withdrawal details (\u00a7 356a BGB)"
+                                                        },
+                                                        "withdrawal_deadline": {
+                                                            "type": "null"
+                                                        },
+                                                        "contract_start_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "withdrawn_at": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "projected_end_date": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "status",
+                                                        "status_text",
+                                                        "start_date",
+                                                        "end_date",
+                                                        "cancellation_date",
+                                                        "is_free_trial",
+                                                        "plan",
+                                                        "withdrawal_eligible",
+                                                        "withdrawal_deadline",
+                                                        "contract_start_date",
+                                                        "withdrawn_at",
+                                                        "projected_end_date"
+                                                    ]
+                                                },
+                                                "free": {
+                                                    "type": "string"
+                                                },
+                                                "paid": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "current",
+                                                "free",
+                                                "paid"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/gyms": {
+            "get": {
+                "operationId": "member.gyms",
+                "description": "Returns all gyms of the owner of the member's gym, with address,\ncontact details, coordinates and opening hours, and the id of the\nmember's own gym as `current_gym_id`. For a chain these are all its\nlocations.",
+                "summary": "List the gyms of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "gyms": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer"
+                                                            },
+                                                            "slug": {
+                                                                "type": "string"
+                                                            },
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "address": {
+                                                                "type": "string"
+                                                            },
+                                                            "city": {
+                                                                "type": "string"
+                                                            },
+                                                            "postal_code": {
+                                                                "type": "string"
+                                                            },
+                                                            "phone": {
+                                                                "type": "string"
+                                                            },
+                                                            "email": {
+                                                                "type": "string"
+                                                            },
+                                                            "latitude": {
+                                                                "type": "number"
+                                                            },
+                                                            "longitude": {
+                                                                "type": "number"
+                                                            },
+                                                            "opening_hours": {
+                                                                "type": [
+                                                                    "array",
+                                                                    "null"
+                                                                ],
+                                                                "items": {}
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "slug",
+                                                            "name",
+                                                            "address",
+                                                            "city",
+                                                            "postal_code",
+                                                            "phone",
+                                                            "email",
+                                                            "latitude",
+                                                            "longitude",
+                                                            "opening_hours"
+                                                        ]
+                                                    }
+                                                },
+                                                "current_gym_id": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "gyms",
+                                                "current_gym_id"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/qr-code": {
+            "get": {
+                "operationId": "member.generateQrCode",
+                "description": "By default the code holds the member id and a timestamp, signed with\nthe gym's scanner key. With rolling QR codes enabled it holds a\nTOTP-style hash that changes with the gym's interval (3 seconds unless\nconfigured). The code is returned as a string to render\n(`format: string`).\n\nGyms using be-in get a be-in code instead, as a PNG data URI\n(`format: image`) with its expiry and the seconds until the app should\nrefresh it. Responds with 403 if QR codes are disabled for the member\nor be-in denies access, and with 503 if be-in cannot issue a code.\nNeeds a full session.",
+                "summary": "Get the check-in QR code of the logged-in member",
+                "tags": [
+                    "Member"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "provider": {
+                                                            "type": "string",
+                                                            "const": "gymportal-io"
+                                                        },
+                                                        "format": {
+                                                            "type": "string",
+                                                            "const": "string"
+                                                        },
+                                                        "qr_code": {
+                                                            "type": [
+                                                                "string",
+                                                                "object"
+                                                            ]
+                                                        },
+                                                        "member": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "provider",
+                                                        "format",
+                                                        "qr_code",
+                                                        "member"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "data"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "provider": {
+                                                            "type": "string",
+                                                            "const": "be_in"
+                                                        },
+                                                        "format": {
+                                                            "type": "string",
+                                                            "const": "image"
+                                                        },
+                                                        "qr_code": {
+                                                            "type": "null"
+                                                        },
+                                                        "qr_image": {
+                                                            "type": "string"
+                                                        },
+                                                        "expires_at": {
+                                                            "type": "string"
+                                                        },
+                                                        "valid_until": {
+                                                            "type": "string"
+                                                        },
+                                                        "refresh_in": {
+                                                            "type": "integer"
+                                                        },
+                                                        "member": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "first_name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "last_name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "member_number": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "first_name",
+                                                                "last_name",
+                                                                "member_number"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "provider",
+                                                        "format",
+                                                        "qr_code",
+                                                        "qr_image",
+                                                        "expires_at",
+                                                        "valid_until",
+                                                        "refresh_in",
+                                                        "member"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "data"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Dein Zugangscode kann gerade nicht geladen werden. Bitte versuche es gleich noch einmal."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Dein Zugang ist derzeit nicht aktiv. Bitte wende dich an dein Studio."
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "QR-Code-Generierung ist f\u00fcr dieses Mitglied nicht aktiviert."
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        },
+        "/member/contract/withdraw": {
+            "post": {
+                "operationId": "member.withdrawContract",
+                "description": "The app shows an information dialog first and calls this endpoint only\nafter the member confirmed the withdrawal in a second dialog. The\nwithdrawal period is 14 days from the conclusion of the contract. The\nreceipt is confirmed by email, to `confirmation_email` or else to the\nmember's email address. No reason may be asked for.\n\nReturns the withdrawal date, the confirmation address and the refund\namount, if any, with the date the refund is expected. Responds with 404\nif the membership does not belong to the member, with 422 if it can no\nlonger be withdrawn and with 500 if the withdrawal failed. Needs a full\nsession.",
+                "summary": "Withdraw from a membership under \u00a7 356a BGB",
+                "tags": [
+                    "Member"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WithdrawContractRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Dein Widerruf wurde erfolgreich registriert."
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "withdrawal_date": {
+                                                    "type": "string"
+                                                },
+                                                "confirmation_sent_to": {
+                                                    "type": "string"
+                                                },
+                                                "refund_amount": {
+                                                    "type": "number"
+                                                },
+                                                "refund_expected_date": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "withdrawal_date",
+                                                "confirmation_sent_to",
+                                                "refund_amount",
+                                                "refund_expected_date"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Der Widerruf konnte nicht verarbeitet werden. Bitte versuche es erneut."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Mitgliedschaft nicht gefunden."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "MembershipPlan": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "gym_id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "price": {
+                        "type": "string"
+                    },
+                    "billing_cycle": {
+                        "type": "string"
+                    },
+                    "is_active": {
+                        "type": "boolean"
+                    },
+                    "commitment_months": {
+                        "type": "integer"
+                    },
+                    "cancellation_period": {
+                        "type": "integer"
+                    },
+                    "created_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "updated_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "deleted_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "setup_fee": {
+                        "type": "string"
+                    },
+                    "trial_period_days": {
+                        "type": "integer"
+                    },
+                    "trial_price": {
+                        "type": "string"
+                    },
+                    "features": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {}
+                    },
+                    "widget_display_options": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {}
+                    },
+                    "sort_order": {
+                        "type": "integer"
+                    },
+                    "highlight": {
+                        "type": "boolean"
+                    },
+                    "badge_text": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "is_free_trial_plan": {
+                        "type": "boolean"
+                    },
+                    "cancellation_period_unit": {
+                        "type": "string"
+                    },
+                    "auto_renew_type": {
+                        "type": "string"
+                    },
+                    "start_date_mode": {
+                        "type": "string"
+                    },
+                    "fixed_start_date": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date"
+                    },
+                    "original_price": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "discounts_enabled": {
+                        "type": "boolean"
+                    },
+                    "location_scope": {
+                        "type": "string"
+                    },
+                    "renewal_months": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "formatted_price": {
+                        "type": "string"
+                    },
+                    "billing_cycle_text": {
+                        "type": "string"
+                    },
+                    "cancellation_period_in_days": {
+                        "type": "integer"
+                    },
+                    "formatted_cancellation_period": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "gym_id",
+                    "name",
+                    "description",
+                    "price",
+                    "billing_cycle",
+                    "is_active",
+                    "commitment_months",
+                    "cancellation_period",
+                    "created_at",
+                    "updated_at",
+                    "deleted_at",
+                    "setup_fee",
+                    "trial_period_days",
+                    "trial_price",
+                    "features",
+                    "widget_display_options",
+                    "sort_order",
+                    "highlight",
+                    "badge_text",
+                    "is_free_trial_plan",
+                    "cancellation_period_unit",
+                    "auto_renew_type",
+                    "start_date_mode",
+                    "fixed_start_date",
+                    "original_price",
+                    "discounts_enabled",
+                    "location_scope",
+                    "renewal_months",
+                    "formatted_price",
+                    "billing_cycle_text",
+                    "cancellation_period_in_days",
+                    "formatted_cancellation_period"
+                ],
+                "title": "MembershipPlan"
+            },
+            "StationCheckInRequest": {
+                "type": "object",
+                "description": "A member scanning the printed station code with their phone.\n\nThe gym is addressed by slug because that is what the printed URL carries;\nthe token proves the scan came from that gym's sheet. Neither identifies the\nmember \u2014 that comes from the authenticated session alone.",
+                "properties": {
+                    "gym_slug": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "station_token": {
+                        "type": "string",
+                        "description": "Length matches Str::random(48) from Gym::rotateCheckinStationToken().",
+                        "minLength": 20,
+                        "maxLength": 64
+                    }
+                },
+                "required": [
+                    "gym_slug",
+                    "station_token"
+                ],
+                "title": "StationCheckInRequest"
+            },
+            "UpdateProfileRequest": {
+                "type": "object",
+                "properties": {
+                    "phone": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 20
+                    },
+                    "address": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 255
+                    },
+                    "city": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 100
+                    },
+                    "postal_code": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 10
+                    }
+                },
+                "title": "UpdateProfileRequest"
+            },
+            "WithdrawContractRequest": {
+                "type": "object",
+                "description": "Validierung f\u00fcr Vertragswiderruf gem\u00e4\u00df \u00a7 356a BGB\n\nGem\u00e4\u00df \u00a7 356a BGB d\u00fcrfen NUR diese Angaben abgefragt werden:\n- Name des Verbrauchers\n- Angaben zur Identifizierung des Vertrags\n- E-Mail f\u00fcr Eingangsbest\u00e4tigung\n\nWICHTIG: Widerrufsgrund darf NICHT abgefragt werden!",
+                "properties": {
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Optional - wird aus Profil geholt wenn leer",
+                        "maxLength": 255
+                    },
+                    "membership_id": {
+                        "type": "integer",
+                        "description": "Erforderlich zur Identifizierung des Vertrags"
+                    },
+                    "confirmation_email": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "email",
+                        "description": "Optional - wird aus Profil geholt wenn leer",
+                        "maxLength": 255
+                    }
+                },
+                "required": [
+                    "membership_id"
+                ],
+                "title": "WithdrawContractRequest"
+            }
+        },
+        "responses": {
+            "ValidationException": {
+                "description": "Validation error",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Errors overview."
+                                },
+                                "errors": {
+                                    "type": "object",
+                                    "description": "A detailed description of each field that failed validation.",
+                                    "additionalProperties": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            },
+                            "required": [
+                                "message",
+                                "errors"
+                            ]
+                        }
+                    }
+                }
+            },
+            "AuthenticationException": {
+                "description": "Unauthenticated",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Error overview."
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

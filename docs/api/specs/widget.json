@@ -1,0 +1,1660 @@
+{
+    "openapi": "3.1.2",
+    "info": {
+        "title": "gymportal.io Widget API",
+        "version": "internal",
+        "description": "Internal API of gymportal.io, used by the embedded membership sign-up widget.\n\n**No stability guarantee:** these endpoints change together with their clients and without notice. For integrations, use the sign-up API or the agent API.\n\nGenerated from the code. Response schemas are incomplete where the code builds responses from untyped arrays."
+    },
+    "servers": [
+        {
+            "url": "https://my.gymportal.io/api/widget",
+            "description": "Production"
+        }
+    ],
+    "paths": {
+        "/markup/plans": {
+            "get": {
+                "operationId": "widget.getPlansMarkup",
+                "description": "Clears the widget session, because a new plan selection starts a new\nsign-up.",
+                "summary": "Returns the rendered plan selection (step 1 of the embedded widget)",
+                "tags": [
+                    "Widget"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "html": {
+                                            "type": "string"
+                                        },
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "session_cleaned": {
+                                            "type": "boolean"
+                                        },
+                                        "plans_count": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                        },
+                                        "using_configured_plans": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "html",
+                                        "success",
+                                        "session_cleaned",
+                                        "plans_count",
+                                        "using_configured_plans"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/markup/form": {
+            "get": {
+                "operationId": "widget.getFormMarkup",
+                "summary": "Returns the rendered form for personal and payment data (step 2)",
+                "tags": [
+                    "Widget"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "html": {
+                                            "type": "string"
+                                        },
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "has_saved_data": {
+                                            "type": "boolean"
+                                        },
+                                        "payment_methods_count": {
+                                            "type": "integer"
+                                        }
+                                    },
+                                    "required": [
+                                        "html",
+                                        "success",
+                                        "has_saved_data",
+                                        "payment_methods_count"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/markup/checkout": {
+            "get": {
+                "operationId": "widget.getCheckoutMarkup",
+                "summary": "Returns the rendered checkout summary (step 3) and its data",
+                "tags": [
+                    "Widget"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "html": {
+                                            "type": "string"
+                                        },
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "checkout_data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "plan": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                },
+                                                "addons": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "price": {
+                                                                "type": "number"
+                                                            },
+                                                            "mode": {
+                                                                "type": "string"
+                                                            },
+                                                            "billing_type": {
+                                                                "type": "string"
+                                                            },
+                                                            "is_recurring": {
+                                                                "type": "string"
+                                                            },
+                                                            "description": {
+                                                                "type": "string"
+                                                            },
+                                                            "shows_weekly_price": {
+                                                                "type": "string"
+                                                            },
+                                                            "weekly_price": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "name",
+                                                            "price",
+                                                            "mode",
+                                                            "billing_type",
+                                                            "is_recurring",
+                                                            "description",
+                                                            "shows_weekly_price",
+                                                            "weekly_price"
+                                                        ]
+                                                    }
+                                                },
+                                                "member": {
+                                                    "type": "string"
+                                                },
+                                                "gym": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        },
+                                                        "widget_settings": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "contracts_start_first_of_month": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "free_trial_membership_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "legal_urls": {
+                                                            "type": "object",
+                                                            "additionalProperties": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "name",
+                                                        "widget_settings",
+                                                        "contracts_start_first_of_month",
+                                                        "free_trial_membership_name",
+                                                        "legal_urls"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "plan",
+                                                "addons",
+                                                "member",
+                                                "gym"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "html",
+                                        "success",
+                                        "checkout_data"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/save-form-data": {
+            "post": {
+                "operationId": "widget.saveFormData",
+                "description": "Sensitive fields such as the IBAN are never cached.",
+                "summary": "Stores the form data of the embedded widget in the session cache",
+                "tags": [
+                    "Widget"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "form_data": {
+                                        "type": "string"
+                                    },
+                                    "selected_plan": {
+                                        "type": "string"
+                                    },
+                                    "selected_addons": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "saved_fields": {
+                                                    "type": "integer"
+                                                },
+                                                "session_id": {
+                                                    "type": [
+                                                        "string",
+                                                        "array",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "saved_fields",
+                                                "session_id"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "error": {
+                                                    "type": "string",
+                                                    "const": "No session ID"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "error"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/contracts": {
+            "post": {
+                "operationId": "widget.createContract",
+                "description": "The REST API counterpart is Api\\V1\\MembershipSignupController::createContract.",
+                "summary": "Concludes a membership from the embedded widget: creates member,\nmembership, payment method and the consent log of the legal texts.\nMollie redirect methods return a checkout URL instead of completing the\npayment. Deduplicated by the X-Widget-Session header",
+                "tags": [
+                    "Widget"
+                ],
+                "responses": {
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Ein Fehler ist aufgetreten. Bitte versuche es erneut."
+                                        },
+                                        "error_code": {
+                                            "type": "string",
+                                            "const": "CREATION_FAILED"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "error_code"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "requires_payment": {
+                                                    "type": "boolean"
+                                                },
+                                                "session_id": {
+                                                    "type": "string"
+                                                },
+                                                "member": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "member_number": {
+                                                            "type": "string"
+                                                        },
+                                                        "first_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "last_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "email": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "member_number",
+                                                        "first_name",
+                                                        "last_name",
+                                                        "email",
+                                                        "status"
+                                                    ]
+                                                },
+                                                "membership": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "start_date": {
+                                                            "type": "string"
+                                                        },
+                                                        "payment_method": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "status",
+                                                        "start_date",
+                                                        "payment_method"
+                                                    ]
+                                                },
+                                                "plan": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        },
+                                                        "price": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "name",
+                                                        "price"
+                                                    ]
+                                                },
+                                                "payments": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "setup_payment": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "amount": {
+                                                                    "type": "string"
+                                                                },
+                                                                "due_date": {
+                                                                    "type": "string",
+                                                                    "format": "date"
+                                                                },
+                                                                "status": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "amount",
+                                                                "due_date",
+                                                                "status"
+                                                            ]
+                                                        },
+                                                        "initial_payment": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "amount": {
+                                                                    "type": "string"
+                                                                },
+                                                                "due_date": {
+                                                                    "type": "string",
+                                                                    "format": "date"
+                                                                },
+                                                                "status": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "id",
+                                                                "amount",
+                                                                "due_date",
+                                                                "status"
+                                                            ]
+                                                        },
+                                                        "recurring_payments": {
+                                                            "type": "object",
+                                                            "additionalProperties": {}
+                                                        },
+                                                        "summary": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "total_count": {
+                                                                    "type": "integer",
+                                                                    "minimum": 0
+                                                                },
+                                                                "total_amount": {
+                                                                    "type": "number"
+                                                                },
+                                                                "has_setup_fee": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "recurring_count": {
+                                                                    "type": "integer"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "total_count",
+                                                                "total_amount",
+                                                                "has_setup_fee",
+                                                                "recurring_count"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "setup_payment",
+                                                        "initial_payment",
+                                                        "recurring_payments",
+                                                        "summary"
+                                                    ]
+                                                },
+                                                "next_steps": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "SEPA-Lastschriftmandat unterschreiben"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Sie erhalten in K\u00fcrze eine E-Mail mit dem SEPA-Lastschriftmandat."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "deadline": {
+                                                                    "type": "string"
+                                                                },
+                                                                "mandate_reference": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "steps": {
+                                                                    "type": "array",
+                                                                    "prefixItems": [
+                                                                        {
+                                                                            "type": "string",
+                                                                            "const": "E-Mail mit SEPA-Formular pr\u00fcfen"
+                                                                        },
+                                                                        {
+                                                                            "type": "string",
+                                                                            "const": "Formular ausdrucken und unterschreiben"
+                                                                        },
+                                                                        {
+                                                                            "type": "string",
+                                                                            "const": "Unterschriebenes Mandat an das Studio senden"
+                                                                        }
+                                                                    ],
+                                                                    "minItems": 3,
+                                                                    "maxItems": 3
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required",
+                                                                "deadline",
+                                                                "mandate_reference",
+                                                                "steps"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "SEPA-Lastschrift \u00fcber Mollie"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Ihre SEPA-Lastschrift wurde \u00fcber Mollie eingerichtet und ist sofort aktiv."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "mandate_reference": {
+                                                                    "type": [
+                                                                        "string",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "provider": {
+                                                                    "type": "string",
+                                                                    "const": "mollie"
+                                                                },
+                                                                "info": {
+                                                                    "type": "array",
+                                                                    "prefixItems": [
+                                                                        {
+                                                                            "type": "string",
+                                                                            "const": "Die Lastschrift erfolgt automatisch zum F\u00e4lligkeitsdatum"
+                                                                        },
+                                                                        {
+                                                                            "type": "string",
+                                                                            "const": "Sie k\u00f6nnen die Lastschrift jederzeit in Ihrem Banking widerrufen"
+                                                                        },
+                                                                        {
+                                                                            "type": "string",
+                                                                            "const": "Eine Best\u00e4tigung erhalten Sie per E-Mail"
+                                                                        }
+                                                                    ],
+                                                                    "minItems": 3,
+                                                                    "maxItems": 3
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required",
+                                                                "mandate_reference",
+                                                                "provider",
+                                                                "info"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "Zahlung vor Ort"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Ihre Mitgliedschaft ist sofort aktiv. Zahlung erfolgt beim n\u00e4chsten Besuch."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "\u00dcberweisung t\u00e4tigen"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Sie erhalten die Bankverbindung per E-Mail."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "deadline": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required",
+                                                                "deadline"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "Rechnung abwarten"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Sie erhalten eine Rechnung per E-Mail."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "Dauerauftrag einrichten"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Richten Sie einen Dauerauftrag mit den mitgeteilten Daten ein."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "deadline": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required",
+                                                                "deadline"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "Willkommen!"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Ihre Registrierung war erfolgreich."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required"
+                                                            ]
+                                                        },
+                                                        {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "title": {
+                                                                    "type": "string",
+                                                                    "const": "Zahlung abschlie\u00dfen"
+                                                                },
+                                                                "description": {
+                                                                    "type": "string",
+                                                                    "const": "Schlie\u00dfen Sie die Zahlung \u00fcber Mollie ab."
+                                                                },
+                                                                "action_required": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "payment_provider": {
+                                                                    "type": "string",
+                                                                    "const": "mollie"
+                                                                },
+                                                                "payment_method": {}
+                                                            },
+                                                            "required": [
+                                                                "title",
+                                                                "description",
+                                                                "action_required",
+                                                                "payment_provider",
+                                                                "payment_method"
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                "payment_method_id": {
+                                                    "type": "integer"
+                                                },
+                                                "sepa_mandate": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "reference": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "status": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "acknowledged_online": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "next_steps": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "signature_required": {
+                                                                    "type": "boolean"
+                                                                },
+                                                                "method": {
+                                                                    "type": "string",
+                                                                    "const": "paper"
+                                                                },
+                                                                "deadline": {
+                                                                    "type": "string"
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "signature_required",
+                                                                "method",
+                                                                "deadline"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "reference",
+                                                        "status",
+                                                        "acknowledged_online",
+                                                        "next_steps"
+                                                    ]
+                                                },
+                                                "free_period": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "membership_id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        },
+                                                        "start_date": {
+                                                            "type": "string"
+                                                        },
+                                                        "end_date": {
+                                                            "type": "string"
+                                                        },
+                                                        "paid_membership_start": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "membership_id",
+                                                        "name",
+                                                        "start_date",
+                                                        "end_date",
+                                                        "paid_membership_start"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "requires_payment",
+                                                "session_id",
+                                                "member",
+                                                "membership",
+                                                "plan",
+                                                "payments",
+                                                "next_steps",
+                                                "payment_method_id",
+                                                "sepa_mandate",
+                                                "free_period"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "requires_payment": {
+                                                    "type": "boolean"
+                                                },
+                                                "session_id": {
+                                                    "type": "string"
+                                                },
+                                                "payment_provider": {
+                                                    "type": "string",
+                                                    "const": "mollie"
+                                                },
+                                                "checkout_url": {
+                                                    "type": "string"
+                                                },
+                                                "payment_id": {
+                                                    "type": "string"
+                                                },
+                                                "member": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "member_number": {
+                                                            "type": "string"
+                                                        },
+                                                        "first_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "last_name": {
+                                                            "type": "string"
+                                                        },
+                                                        "email": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "member_number",
+                                                        "first_name",
+                                                        "last_name",
+                                                        "email",
+                                                        "status"
+                                                    ]
+                                                },
+                                                "membership": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        },
+                                                        "start_date": {
+                                                            "type": "string"
+                                                        },
+                                                        "payment_method": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "status",
+                                                        "start_date",
+                                                        "payment_method"
+                                                    ]
+                                                },
+                                                "plan": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "name": {
+                                                            "type": "string"
+                                                        },
+                                                        "price": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "name",
+                                                        "price"
+                                                    ]
+                                                },
+                                                "next_steps": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "title": {
+                                                            "type": "string",
+                                                            "const": "Zahlung abschlie\u00dfen"
+                                                        },
+                                                        "description": {
+                                                            "type": "string",
+                                                            "const": "Sie werden zur sicheren Zahlung weitergeleitet."
+                                                        },
+                                                        "action_required": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "payment_method": {}
+                                                    },
+                                                    "required": [
+                                                        "title",
+                                                        "description",
+                                                        "action_required",
+                                                        "payment_method"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "requires_payment",
+                                                "session_id",
+                                                "payment_provider",
+                                                "checkout_url",
+                                                "payment_id",
+                                                "member",
+                                                "membership",
+                                                "plan",
+                                                "next_steps"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "error": {
+                                                    "type": "string",
+                                                    "const": "Die Registrierung konnte leider nicht abgeschlossen werden. Bitte wende dich direkt an das Studio."
+                                                }
+                                            },
+                                            "required": [
+                                                "error"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "error": {
+                                                    "type": "string",
+                                                    "const": "Ung\u00fcltiges Datumsformat"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "plan_id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "salutation": {},
+                                                        "first_name": {},
+                                                        "last_name": {},
+                                                        "email": {},
+                                                        "phone": {},
+                                                        "birth_date": {},
+                                                        "address": {},
+                                                        "address_addition": {},
+                                                        "city": {},
+                                                        "postal_code": {},
+                                                        "country": {},
+                                                        "voucher_code": {},
+                                                        "fitness_goals": {},
+                                                        "payment_method": {},
+                                                        "selected_addons": {},
+                                                        "widget_session": {
+                                                            "type": "string"
+                                                        },
+                                                        "legal_consents": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "Consent log of the legal texts",
+                                                            "additionalProperties": {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "confirmed": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "version": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "confirmed",
+                                                                    "version"
+                                                                ]
+                                                            }
+                                                        },
+                                                        "consent_channel": {
+                                                            "type": "string",
+                                                            "enum": [
+                                                                "api",
+                                                                "widget"
+                                                            ]
+                                                        },
+                                                        "consent_ip_address": {},
+                                                        "consent_user_agent": {},
+                                                        "iban": {},
+                                                        "account_holder": {},
+                                                        "sepa_mandate_acknowledged": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "plan_id",
+                                                        "salutation",
+                                                        "first_name",
+                                                        "last_name",
+                                                        "email",
+                                                        "phone",
+                                                        "birth_date",
+                                                        "address",
+                                                        "address_addition",
+                                                        "city",
+                                                        "postal_code",
+                                                        "country",
+                                                        "voucher_code",
+                                                        "fitness_goals",
+                                                        "payment_method",
+                                                        "selected_addons",
+                                                        "widget_session",
+                                                        "legal_consents",
+                                                        "consent_channel",
+                                                        "consent_ip_address",
+                                                        "consent_user_agent",
+                                                        "iban",
+                                                        "account_holder",
+                                                        "sepa_mandate_acknowledged"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "error",
+                                                "data"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "429": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Duplicate submission detected"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "error": {
+                                            "type": "string",
+                                            "const": "No session ID"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/AuthorizationException"
+                    }
+                }
+            }
+        },
+        "/analytics": {
+            "post": {
+                "operationId": "widget.trackAnalytics",
+                "summary": "Records an analytics event of the embedded widget",
+                "tags": [
+                    "Widget"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "event_type": {
+                                        "type": "string",
+                                        "maxLength": 50
+                                    },
+                                    "step": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 50
+                                    },
+                                    "data": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "session_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 100
+                                    }
+                                },
+                                "required": [
+                                    "event_type"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "success"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "event_id": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "event_id"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "errors": {
+                                            "$ref": "#/components/schemas/MessageBag"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "errors"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Gym not found"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/mollie/check-status": {
+            "post": {
+                "operationId": "widget.checkMolliePaymentStatus",
+                "summary": "Returns the status of a Mollie payment (polled by the embedded widget)",
+                "tags": [
+                    "Widget"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "payment_id": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "status": {
+                                            "type": "string",
+                                            "const": "error"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Status konnte nicht abgerufen werden."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "status",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "const": "error"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Fehler bei der Zahlungsverarbeitung."
+                                                },
+                                                "retry_possible": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "status",
+                                                "message",
+                                                "retry_possible"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "const": "pending"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Ihre Zahlung wird noch verarbeitet."
+                                                },
+                                                "check_again": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "status",
+                                                "message",
+                                                "check_again"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "status": {
+                                                    "type": "string"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Die Zahlung wurde abgebrochen oder ist abgelaufen."
+                                                },
+                                                "retry_possible": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "status",
+                                                "message",
+                                                "retry_possible"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "const": "paid"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Zahlung erfolgreich! Ihre Mitgliedschaft ist jetzt aktiv."
+                                                },
+                                                "member": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "member_number": {
+                                                            "type": "string"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "member_number",
+                                                        "status"
+                                                    ]
+                                                },
+                                                "membership": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "integer"
+                                                        },
+                                                        "status": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "status"
+                                                    ]
+                                                },
+                                                "next_steps": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "title": {
+                                                            "type": "string",
+                                                            "const": "Willkommen im Studio!"
+                                                        },
+                                                        "description": {
+                                                            "type": "string",
+                                                            "const": "Sie erhalten eine Best\u00e4tigungs-E-Mail."
+                                                        },
+                                                        "action_required": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "title",
+                                                        "description",
+                                                        "action_required"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "status",
+                                                "message",
+                                                "member",
+                                                "membership",
+                                                "next_steps"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "const": "Payment ID required"
+                                        }
+                                    },
+                                    "required": [
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/mollie/return/{gymId}/{widgetSession}": {
+            "get": {
+                "operationId": "widget.mollie.return",
+                "summary": "Handles the return from the Mollie checkout and renders the result page",
+                "tags": [
+                    "Widget"
+                ],
+                "parameters": [
+                    {
+                        "name": "gymId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the gym the payment belongs to",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "widgetSession",
+                        "in": "path",
+                        "required": true,
+                        "description": "Widget session of the sign-up",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "MessageBag": {
+                "type": "object",
+                "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": "MessageBag"
+            }
+        },
+        "responses": {
+            "ValidationException": {
+                "description": "Validation error",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Errors overview."
+                                },
+                                "errors": {
+                                    "type": "object",
+                                    "description": "A detailed description of each field that failed validation.",
+                                    "additionalProperties": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            },
+                            "required": [
+                                "message",
+                                "errors"
+                            ]
+                        }
+                    }
+                }
+            },
+            "AuthorizationException": {
+                "description": "Authorization error",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Error overview."
+                                }
+                            },
+                            "required": [
+                                "message"
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
