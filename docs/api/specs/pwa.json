@@ -2722,10 +2722,670 @@
                     }
                 }
             }
+        },
+        "/member/memberships/{membershipId}/addons": {
+            "get": {
+                "operationId": "memberAddon.index",
+                "description": "Covers monthly billed usage services such as a drinks flat rate. Add-ons\nwith the status `available` can be booked and carry a `quote` with the\nterms of a booking made today. Booked add-ons the member can cancel carry\nthe last day after a cancellation made today as `cancellable_to`. With an anonymous session only booked\nadd-ons are returned, without that date. Responds with 404 if the membership does not\nbelong to the member.",
+                "summary": "List the booked and bookable add-ons of a membership",
+                "tags": [
+                    "MemberAddon"
+                ],
+                "parameters": [
+                    {
+                        "name": "membershipId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "addons": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "description": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "price": {
+                                                                        "type": "number"
+                                                                    },
+                                                                    "weekly_price": {
+                                                                        "type": "number"
+                                                                    },
+                                                                    "shows_weekly_price": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string",
+                                                                        "enum": [
+                                                                            "ending",
+                                                                            "included",
+                                                                            "active"
+                                                                        ]
+                                                                    },
+                                                                    "active_until": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "trial_ends_at": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "next_billing_date": {
+                                                                        "type": "null"
+                                                                    },
+                                                                    "quote": {
+                                                                        "type": "null"
+                                                                    },
+                                                                    "cancellable_to": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "id",
+                                                                    "name",
+                                                                    "description",
+                                                                    "price",
+                                                                    "weekly_price",
+                                                                    "shows_weekly_price",
+                                                                    "status",
+                                                                    "active_until",
+                                                                    "trial_ends_at",
+                                                                    "next_billing_date",
+                                                                    "quote",
+                                                                    "cancellable_to"
+                                                                ]
+                                                            },
+                                                            {
+                                                                "type": "string"
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                "payment_account": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "terms_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "withdrawal_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "addons",
+                                                "payment_account",
+                                                "terms_url",
+                                                "withdrawal_url"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Mitgliedschaft nicht gefunden."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            },
+            "post": {
+                "operationId": "memberAddon.store",
+                "description": "The first booking of an add-on is free for the rest of the month if the\nadd-on has this trial; every further booking is charged pro rata right\naway. The request repeats the terms from the `quote`. Responds with 409\nif they changed meanwhile, with 422 if the add-on cannot be booked and\nwith 404 if the membership does not belong to the member. The member gets\na confirmation email. Returns the updated list. Needs a full session.",
+                "summary": "Book an add-on for a membership, with obligation to pay",
+                "tags": [
+                    "MemberAddon"
+                ],
+                "parameters": [
+                    {
+                        "name": "membershipId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BookMemberAddonRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Leistung erfolgreich gebucht"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "addons": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "anyOf": [
+                                                            {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "id": {
+                                                                        "type": "integer"
+                                                                    },
+                                                                    "name": {
+                                                                        "type": "string"
+                                                                    },
+                                                                    "description": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "price": {
+                                                                        "type": "number"
+                                                                    },
+                                                                    "weekly_price": {
+                                                                        "type": "number"
+                                                                    },
+                                                                    "shows_weekly_price": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string",
+                                                                        "enum": [
+                                                                            "ending",
+                                                                            "included",
+                                                                            "active"
+                                                                        ]
+                                                                    },
+                                                                    "active_until": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "trial_ends_at": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    },
+                                                                    "next_billing_date": {
+                                                                        "type": "null"
+                                                                    },
+                                                                    "quote": {
+                                                                        "type": "null"
+                                                                    },
+                                                                    "cancellable_to": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "required": [
+                                                                    "id",
+                                                                    "name",
+                                                                    "description",
+                                                                    "price",
+                                                                    "weekly_price",
+                                                                    "shows_weekly_price",
+                                                                    "status",
+                                                                    "active_until",
+                                                                    "trial_ends_at",
+                                                                    "next_billing_date",
+                                                                    "quote",
+                                                                    "cancellable_to"
+                                                                ]
+                                                            },
+                                                            {
+                                                                "type": "string"
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                "payment_account": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "terms_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "withdrawal_url": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "addons",
+                                                "payment_account",
+                                                "terms_url",
+                                                "withdrawal_url"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Mitgliedschaft nicht gefunden."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/member/memberships/{membershipId}/addons/{addonId}": {
+            "delete": {
+                "operationId": "memberAddon.destroy",
+                "description": "The add-on stays usable until its last day and is not charged for later\nperiods. The request repeats the date from `cancellable_to`. Responds\nwith 409 if it changed meanwhile, with 422 if the add-on is not booked,\nalready cancelled or included in the plan, and with 404 if the\nmembership does not belong to the member. The member gets a confirmation\nemail. Returns the updated list.\nNeeds a full session.",
+                "summary": "Cancel a booked add-on",
+                "tags": [
+                    "MemberAddon"
+                ],
+                "parameters": [
+                    {
+                        "name": "membershipId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "addonId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "effective_at",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "success": {
+                                                    "type": "boolean"
+                                                },
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Leistung erfolgreich gek\u00fcndigt"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "addons": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "anyOf": [
+                                                                    {
+                                                                        "type": "object",
+                                                                        "properties": {
+                                                                            "id": {
+                                                                                "type": "integer"
+                                                                            },
+                                                                            "name": {
+                                                                                "type": "string"
+                                                                            },
+                                                                            "description": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "price": {
+                                                                                "type": "number"
+                                                                            },
+                                                                            "weekly_price": {
+                                                                                "type": "number"
+                                                                            },
+                                                                            "shows_weekly_price": {
+                                                                                "type": "boolean"
+                                                                            },
+                                                                            "status": {
+                                                                                "type": "string",
+                                                                                "enum": [
+                                                                                    "ending",
+                                                                                    "included",
+                                                                                    "active"
+                                                                                ]
+                                                                            },
+                                                                            "active_until": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "trial_ends_at": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            },
+                                                                            "next_billing_date": {
+                                                                                "type": "null"
+                                                                            },
+                                                                            "quote": {
+                                                                                "type": "null"
+                                                                            },
+                                                                            "cancellable_to": {
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
+                                                                                ]
+                                                                            }
+                                                                        },
+                                                                        "required": [
+                                                                            "id",
+                                                                            "name",
+                                                                            "description",
+                                                                            "price",
+                                                                            "weekly_price",
+                                                                            "shows_weekly_price",
+                                                                            "status",
+                                                                            "active_until",
+                                                                            "trial_ends_at",
+                                                                            "next_billing_date",
+                                                                            "quote",
+                                                                            "cancellable_to"
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "type": "string"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        "payment_account": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "terms_url": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "withdrawal_url": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "addons",
+                                                        "payment_account",
+                                                        "terms_url",
+                                                        "withdrawal_url"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "success",
+                                                "message",
+                                                "data"
+                                            ]
+                                        },
+                                        {
+                                            "type": "string"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Mitgliedschaft nicht gefunden."
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/AuthenticationException"
+                    }
+                }
+            }
         }
     },
     "components": {
         "schemas": {
+            "BookMemberAddonRequest": {
+                "type": "object",
+                "description": "Booking of an add-on by the member. Besides the add-on it carries the terms\nshown to the member, so nobody is charged on terms they did not confirm.",
+                "properties": {
+                    "addon_id": {
+                        "type": "integer"
+                    },
+                    "price": {
+                        "type": "number"
+                    },
+                    "due_now": {
+                        "type": "number"
+                    },
+                    "trial_granted": {
+                        "type": "boolean"
+                    },
+                    "first_billing_date": {
+                        "type": "string",
+                        "format": "date"
+                    }
+                },
+                "required": [
+                    "addon_id",
+                    "price",
+                    "due_now",
+                    "trial_granted",
+                    "first_billing_date"
+                ],
+                "title": "BookMemberAddonRequest"
+            },
             "MembershipPlan": {
                 "type": "object",
                 "properties": {
