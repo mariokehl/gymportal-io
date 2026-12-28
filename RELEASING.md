@@ -34,6 +34,12 @@ the merge**, not on `develop`.
    `…/compare/vX.Y.Z-1...vX.Y.Z`. The app links to `…/releases` from the
    sidebar.
 
+   - **Title:** only the version, exactly as in the tag: `vX.Y.Z`
+   - **Description:** starts with the most important change in one line, in
+     English, e.g. `Add-on self-booking in the member app`, followed by the
+     changelog. For security releases write `Security fixes`, without details
+     about the vulnerability. Leave the line out if there is no highlight.
+
 ## Why not let `npm version` create the tag?
 
 `npm version` would put the tag on the `develop` commit, **before** the merge.
