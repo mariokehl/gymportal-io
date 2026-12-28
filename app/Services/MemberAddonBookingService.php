@@ -249,7 +249,9 @@ class MemberAddonBookingService
         $today = Carbon::today();
         $plan = $membership->membershipPlan;
 
-        $earliestStartDate = $membership->linked_free_membership_id ? $membership->linkedFreeMembership->start_date : $membership->start_date;
+        // A linked free period runs ahead of the contract and already counts.
+        // It may have been deleted while the contract still refers to it.
+        $earliestStartDate = $membership->linkedFreeMembership?->start_date ?? $membership->start_date;
 
         return $plan
             && ! $plan->is_free_trial_plan

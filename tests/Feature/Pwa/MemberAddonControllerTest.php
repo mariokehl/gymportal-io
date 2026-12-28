@@ -391,6 +391,74 @@ class MemberAddonControllerTest extends TestCase
         $this->assertCount(0, $this->membership->addons()->get());
     }
 
+    /**
+     * Let the contract start next month, with a free period running until then.
+     */
+    private function precedeWithFreePeriod(): Membership
+    {
+        $freePeriod = Membership::factory()->create([
+            'member_id' => $this->member->id,
+            'membership_plan_id' => MembershipPlan::factory()->create([
+                'gym_id' => $this->member->gym_id,
+                'is_free_trial_plan' => true,
+            ])->id,
+            'start_date' => '2026-10-15',
+            'end_date' => '2026-10-31',
+        ]);
+        $this->membership->update([
+            'start_date' => '2026-11-01',
+            'linked_free_membership_id' => $freePeriod->id,
+        ]);
+
+        return $freePeriod;
+    }
+
+    #[Test]
+    public function an_addon_can_be_booked_during_the_free_period_before_the_contract(): void
+    {
+        $this->precedeWithFreePeriod();
+
+        $this->book()
+            ->assertCreated()
+            ->assertJsonPath('data.addons.0.status', 'active')
+            ->assertJsonPath('data.addons.0.trial_ends_at', '2026-10-31')
+            ->assertJsonPath('data.addons.0.next_billing_date', '2026-11-01');
+
+        $this->runBilling();
+        $this->assertCount(0, $this->addonPayments());
+
+        // The billing run only covers contracts that have started.
+        Carbon::setTestNow('2026-11-01 10:00:00');
+        $this->runBilling();
+
+        $payments = $this->addonPayments();
+        $this->assertCount(1, $payments);
+        $this->assertSame('2026-11-01', $payments[0]->due_date->toDateString());
+        $this->assertEquals(8.62, (float) $payments[0]->amount);
+    }
+
+    #[Test]
+    public function a_free_period_that_has_not_started_allows_no_booking(): void
+    {
+        $this->precedeWithFreePeriod()->update(['start_date' => '2026-10-21']);
+
+        $this->asMember()->getJson($this->url())->assertOk()->assertJsonCount(0, 'data.addons');
+        $this->postBooking([])->assertStatus(422);
+    }
+
+    #[Test]
+    public function a_deleted_free_period_falls_back_to_the_contract_start(): void
+    {
+        $this->precedeWithFreePeriod()->delete();
+
+        $this->asMember()->getJson($this->url())->assertOk()->assertJsonCount(0, 'data.addons');
+        $this->postBooking([])->assertStatus(422);
+
+        Carbon::setTestNow('2026-11-01 10:00:00');
+
+        $this->asMember()->getJson($this->url())->assertOk()->assertJsonCount(1, 'data.addons');
+    }
+
     #[Test]
     public function an_anonymous_session_sees_no_offers_and_cannot_book(): void
     {
