@@ -34,16 +34,11 @@ the merge**, not on `develop`.
    `…/compare/vX.Y.Z-1...vX.Y.Z`. The app links to `…/releases` from the
    sidebar.
 
-   Title: `vX.Y.Z – <most important change>`, in English, with the version
-   exactly as in the tag and one or two highlights at most:
-
-   - `v0.0.180 – Add-on self-booking in the member app`
-   - `vX.Y.Z – Security fixes` for security releases, without details about the
-     vulnerability
-   - `vX.Y.Z` alone if there is no highlight
-
-   Group the kinds of change (features, fixes, security) in the release notes,
-   not in the title.
+   - **Title:** only the version, exactly as in the tag: `vX.Y.Z`
+   - **Description:** starts with the most important change in one line, in
+     English, e.g. `Add-on self-booking in the member app`, followed by the
+     changelog. For security releases write `Security fixes`, without details
+     about the vulnerability. Leave the line out if there is no highlight.
 
 ## Why not let `npm version` create the tag?
 
