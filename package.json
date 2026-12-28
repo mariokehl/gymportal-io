@@ -1,7 +1,7 @@
 {
     "private": true,
     "name": "gymportal-io",
-    "version": "0.0.180",
+    "version": "0.0.181",
     "type": "module",
     "scripts": {
         "build": "vite build",
