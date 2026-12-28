@@ -249,6 +249,8 @@ class MemberAddonBookingService
         $today = Carbon::today();
         $plan = $membership->membershipPlan;
 
+        $earliestStartDate = $membership->linked_free_membership_id ? $membership->linkedFreeMembership->start_date : $membership->start_date;
+
         return $plan
             && ! $plan->is_free_trial_plan
             // The billing run charges add-ons once per plan period, so a
@@ -256,7 +258,7 @@ class MemberAddonBookingService
             && $plan->billing_cycle === 'monthly'
             && $membership->status === 'active'
             && ! $membership->cancellation_date
-            && $membership->start_date?->lte($today)
+            && $earliestStartDate->lte($today)
             && (! $membership->end_date || $membership->end_date->gte($today))
             && ! $membership->isDateWithinPause($today);
     }
