@@ -325,4 +325,36 @@ class RecurringAddonBillingTest extends TestCase
 
         $this->assertCount(1, $this->addonPayments($addon));
     }
+
+    #[Test]
+    public function a_booking_without_trial_is_billed_although_the_addon_has_one(): void
+    {
+        [$membership, $gym] = $this->activeMembership();
+        $addon = Addon::factory()->usageFlatRate()->create([
+            'gym_id' => $gym->id,
+            'price' => 8.62,
+            'trial_rest_of_month' => true,
+        ]);
+        $this->bookAddon($membership, $addon, ['trial_granted' => false]);
+
+        $this->runBilling();
+
+        $this->assertCount(1, $this->addonPayments($addon));
+    }
+
+    #[Test]
+    public function a_granted_trial_survives_a_later_change_of_the_addon(): void
+    {
+        [$membership, $gym] = $this->activeMembership();
+        $addon = Addon::factory()->usageFlatRate()->create([
+            'gym_id' => $gym->id,
+            'price' => 8.62,
+            'trial_rest_of_month' => false,
+        ]);
+        $this->bookAddon($membership, $addon, ['trial_granted' => true]);
+
+        $this->runBilling();
+
+        $this->assertCount(0, $this->addonPayments($addon));
+    }
 }

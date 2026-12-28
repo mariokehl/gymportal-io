@@ -339,7 +339,7 @@ class Member extends Authenticatable
                 [$today->toDateString()]
             )
             ->where(function ($query) use ($today) {
-                $query->where('addons.trial_rest_of_month', true)
+                $query->whereRaw('COALESCE(addon_membership.trial_granted, addons.trial_rest_of_month) = ?', [true])
                     ->orWhereDate('memberships.start_date', '<=', $today);
             })
             // Cancelled add-ons stay usable until the paid period runs out.

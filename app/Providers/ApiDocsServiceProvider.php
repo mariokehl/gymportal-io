@@ -3,21 +3,18 @@
 namespace App\Providers;
 
 use Dedoc\Scramble\Scramble;
-use Illuminate\Routing\Route;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
 
 /**
- * Configures Scramble, which generates the OpenAPI description of the
- * internal API (member PWA, guests, scanner, embedded widget) for
- * docs.gymportal.io.
+ * Configures Scramble, which generates the OpenAPI descriptions of the
+ * internal APIs for docs.gymportal.io: one per client area (backend, member
+ * PWA, guest frontend, QR scanner, embedded widget).
  *
- * Scramble is a dev dependency: the description is exported to
- * docs/api/specs/internal.json (`composer api-docs`, see
- * ExportInternalApiDescription) and committed, so API
- * changes show up in the diff; CI checks that the file is current. The app
- * never serves it. Without the package (production installs use --no-dev)
- * this provider does nothing.
+ * Scramble is a dev dependency: the descriptions are exported to
+ * docs/api/specs/<name>.json (`composer api-docs`, see ExportApiDescriptions)
+ * and committed, so API changes show up in the diff; CI checks that the files
+ * are current. The app never serves them. Without the package (production
+ * installs use --no-dev) this provider does nothing.
  *
  * The public APIs (sign-up, agent) are described by hand (design first) in
  * docs/api/specs/signup.yaml and agent-api/openapi.yaml, so they are left out
@@ -26,15 +23,45 @@ use Illuminate\Support\Str;
 class ApiDocsServiceProvider extends ServiceProvider
 {
     /**
-     * Route URIs that belong to the hand-written public descriptions.
+     * The generated descriptions: Scramble API name => route prefix, title and
+     * clients. The name is also the file name in docs/api/specs.
+     *
+     * @var array<string, array{path: string|array{include: string, exclude: list<string>}, title: string, clients: string}>
      */
-    private const PUBLIC_API_PREFIXES = [
-        'api/v1/signup',
-        'api/v1/agent',
+    public const APIS = [
+        'internal' => [
+            // The backend's own endpoints, without the hand-written public APIs.
+            'path' => [
+                'include' => 'api/v1',
+                'exclude' => ['api/v1/signup', 'api/v1/agent'],
+            ],
+            'title' => 'gymportal.io Internal API',
+            'clients' => 'the gymportal.io backend (notifications, Mollie setup) and the payment provider webhooks',
+        ],
+        'pwa' => [
+            'path' => 'api/pwa',
+            'title' => 'gymportal.io Member PWA API',
+            'clients' => 'the member PWA and the branded app',
+        ],
+        'guests' => [
+            'path' => 'api/guests',
+            'title' => 'gymportal.io Guest Portal API',
+            'clients' => 'the guest portal (day passes, shop, solarium)',
+        ],
+        'scanner' => [
+            'path' => 'api/scanner',
+            'title' => 'gymportal.io Scanner API',
+            'clients' => 'the QR scanner and solarium terminals (Raspberry Pi)',
+        ],
+        'widget' => [
+            'path' => 'api/widget',
+            'title' => 'gymportal.io Widget API',
+            'clients' => 'the embedded membership sign-up widget',
+        ],
     ];
 
     /**
-     * Bootstrap the internal API description, if Scramble is installed.
+     * Bootstrap the internal API descriptions, if Scramble is installed.
      */
     public function boot(): void
     {
@@ -42,29 +69,30 @@ class ApiDocsServiceProvider extends ServiceProvider
             return;
         }
 
-        // No /docs/api route in any environment: the description is only exported.
+        // No /docs/api route in any environment: the descriptions are only exported.
         Scramble::configure()->expose(false);
 
-        Scramble::registerApi('internal', [
-            'api_path' => 'api',
-            'info' => [
-                // Fixed: the app version would change the committed file on every release.
-                'version' => 'internal',
-                'description' => implode("\n\n", [
-                    'Internal API of gymportal.io, used by its own clients: the member PWA, the branded app, the guest frontend, the QR scanner and the embedded widget.',
-                    '**No stability guarantee:** these endpoints change together with their clients and without notice. For integrations, use the sign-up API or the agent API.',
-                    'Generated from the code. Response schemas are incomplete where the code builds responses from untyped arrays.',
-                ]),
-            ],
-            'ui' => [
-                'title' => 'gymportal.io Internal API',
-            ],
-            'servers' => [
-                'Production' => 'https://my.gymportal.io/api',
-            ],
-        ])
-            ->routes(fn (Route $route): bool => Str::startsWith($route->uri(), 'api/')
-                && ! Str::startsWith($route->uri(), self::PUBLIC_API_PREFIXES))
-            ->expose(false);
+        foreach (self::APIS as $name => $api) {
+            $basePath = is_array($api['path']) ? $api['path']['include'] : $api['path'];
+
+            Scramble::registerApi($name, [
+                'api_path' => $api['path'],
+                'info' => [
+                    // Fixed: the app version would change the committed files on every release.
+                    'version' => 'internal',
+                    'description' => implode("\n\n", [
+                        "Internal API of gymportal.io, used by {$api['clients']}.",
+                        '**No stability guarantee:** these endpoints change together with their clients and without notice. For integrations, use the sign-up API or the agent API.',
+                        'Generated from the code. Response schemas are incomplete where the code builds responses from untyped arrays.',
+                    ]),
+                ],
+                'ui' => [
+                    'title' => $api['title'],
+                ],
+                'servers' => [
+                    'Production' => "https://my.gymportal.io/{$basePath}",
+                ],
+            ])->expose(false);
+        }
     }
 }
