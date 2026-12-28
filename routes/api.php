@@ -15,6 +15,7 @@ use App\Http\Controllers\Guest\GuestWalletController;
 use App\Http\Controllers\Pwa\AuthController;
 use App\Http\Controllers\Pwa\CheckInController;
 use App\Http\Controllers\Pwa\GymController;
+use App\Http\Controllers\Pwa\MemberAddonController;
 use App\Http\Controllers\Pwa\MemberController;
 use App\Http\Controllers\Web\NotificationController;
 use Illuminate\Support\Facades\Route;
@@ -90,6 +91,7 @@ Route::group(['prefix' => 'pwa'], function () {
         Route::get('profile', [MemberController::class, 'profile']);
         Route::get('contract', [MemberController::class, 'contract']);
         Route::get('memberships', [MemberController::class, 'memberships']);
+        Route::get('memberships/{membershipId}/addons', [MemberAddonController::class, 'index'])->whereNumber('membershipId');
         Route::get('gyms', [MemberController::class, 'gyms']);
         Route::prefix('checkin')->group(function () {
             Route::get('latest', [CheckInController::class, 'getLatest']);
@@ -113,6 +115,9 @@ Route::group(['prefix' => 'pwa'], function () {
 
             // Contract withdrawal under § 356a BGB
             Route::post('contract/withdraw', [MemberController::class, 'withdrawContract']);
+
+            Route::post('memberships/{membershipId}/addons', [MemberAddonController::class, 'store'])->whereNumber('membershipId')->middleware('throttle:10,1');
+            Route::delete('memberships/{membershipId}/addons/{addonId}', [MemberAddonController::class, 'destroy'])->whereNumber(['membershipId', 'addonId'])->middleware('throttle:10,1');
         });
     });
 });

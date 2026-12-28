@@ -331,8 +331,9 @@ const bookedAddons = computed(() => {
           pivot.cancellation_effective_at || membership.end_date
         )
         : null,
-      // The trial covers the rest of the booking month.
-      trialEndsAt: addon.billing_type === 'recurring' && addon.trial_rest_of_month
+      // The trial covers the rest of the booking month. A booking without its
+      // own trial flag follows the add-on's setting.
+      trialEndsAt: addon.billing_type === 'recurring' && (pivot.trial_granted ?? addon.trial_rest_of_month)
         ? endOfBookingMonth(bookedAt)
         : null,
       bookedAt,

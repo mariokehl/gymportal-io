@@ -751,8 +751,10 @@ class ProcessMembershipPayments extends Command
             }
 
             // The trial grants the remainder of the booking month, so the first
-            // period is free and paid billing starts on the next 1st.
-            if ($addon->trial_rest_of_month
+            // period is free and paid billing starts on the next 1st. The
+            // booking knows whether it got the trial; older ones do not and
+            // follow the add-on's setting.
+            if (($pivot->trial_granted ?? $addon->trial_rest_of_month)
                 && $billingDate->lte(Carbon::parse($pivot->created_at)->endOfMonth())) {
                 continue;
             }
@@ -765,10 +767,17 @@ class ProcessMembershipPayments extends Command
             // Match any add-on charge for this period, not just scheduler-made
             // ones: the widget already charges the first period at signup with
             // payment_type 'addon', and that must not be billed twice.
+            // Charges voided when an earlier booking was cancelled do not
+            // count, or a rebooked add-on would get this period for free.
             $exists = Payment::where('membership_id', $membership->id)
                 ->where('metadata->addon_id', $addon->id)
                 ->whereDate('due_date', $billingDate)
-                ->exists();
+                ->get()
+                ->contains(fn (Payment $payment) => ! (
+                    $payment->status === 'canceled'
+                    && ($payment->metadata['canceled_reason'] ?? null) === 'addon_cancelled'
+                    && $payment->created_at->lt(Carbon::parse($pivot->created_at))
+                ));
 
             if ($exists) {
                 continue;

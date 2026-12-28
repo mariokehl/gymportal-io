@@ -301,6 +301,51 @@ class PaymentService
     }
 
     /**
+     * Creates the charge for the rest of the running billing period when an
+     * add-on is booked in the middle of it. It is due at once; the following
+     * periods are charged by the billing run.
+     */
+    public function createProratedAddonPayment(
+        Member $member,
+        Membership $membership,
+        Addon $addon,
+        float $amount,
+        Carbon $from,
+        Carbon $until,
+        ?PaymentMethod $memberDefaultPaymentMethod = null
+    ): Payment {
+        $paymentMethod = $memberDefaultPaymentMethod ?? $member->defaultPaymentMethod;
+        $paymentMethodType = $addon->payment_method ?? $paymentMethod?->type;
+
+        // Only link the member's payment method when it matches the type used.
+        $paymentMethodId = ($addon->payment_method === null || $addon->payment_method === $paymentMethod?->type)
+            ? $paymentMethod?->id
+            : null;
+
+        return Payment::create([
+            'gym_id' => $member->gym_id,
+            'membership_id' => $membership->id,
+            'member_id' => $member->id,
+            'amount' => $amount,
+            'currency' => 'EUR',
+            'description' => "Add-on: {$addon->name} ({$from->format('d.m.')}–{$until->format('d.m.Y')}, anteilig)",
+            'status' => 'pending',
+            'payment_method' => $paymentMethodType,
+            'execution_date' => $from->toDateString(),
+            'due_date' => $from->toDateString(),
+            'notes' => 'Anteilige Add-on-Abrechnung bei Buchung in der App',
+            'metadata' => [
+                'payment_type' => 'addon_prorated',
+                'addon_id' => $addon->id,
+                'billing_period_start' => $from->toDateString(),
+                'billing_period_end' => $until->toDateString(),
+                'created_via' => 'member_app',
+                'payment_method_id' => $paymentMethodId,
+            ],
+        ]);
+    }
+
+    /**
      * Resolves the member's payment method a payment is collected with.
      *
      * The method stored on the payment wins, so a charge booked with a method

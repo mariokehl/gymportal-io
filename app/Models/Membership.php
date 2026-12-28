@@ -122,6 +122,7 @@ class Membership extends Model
                 'mode',
                 'price',
                 'booked_at',
+                'trial_granted',
                 'payment_id',
                 'completed_at',
                 'completed_by',
