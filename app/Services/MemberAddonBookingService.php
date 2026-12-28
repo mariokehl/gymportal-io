@@ -394,12 +394,20 @@ class MemberAddonBookingService
      * Walks the periods exactly like ProcessMembershipPayments does, so the
      * dates match its charges even for contracts starting on the 29th to 31st.
      *
+     * Before the contract starts there is no period yet. The month leading up
+     * to it then sets the daily rate, and the next period is the first one of
+     * the contract, however long the free period before it is.
+     *
      * @return array{0: Carbon, 1: Carbon}
      */
     private function currentPeriod(Membership $membership, Carbon $date): array
     {
         $next = $this->firstBillingDateAfter($membership, $date);
         $start = $membership->start_date->copy()->startOfDay();
+
+        if ($start->gt($date)) {
+            return [$start->copy()->subMonthNoOverflow(), $start];
+        }
 
         while ($start->copy()->addMonth()->lt($next)) {
             $start->addMonth();
@@ -421,12 +429,18 @@ class MemberAddonBookingService
 
     /**
      * Whether the running period was already charged for an earlier booking.
+     *
+     * A charge made before the contract starts covers all days until then, so
+     * its age does not matter as long as the contract has not started.
      */
     private function isPeriodCharged(Membership $membership, Addon $addon, Carbon $periodStart): bool
     {
         return $membership->payments()
             ->where('metadata->addon_id', $addon->id)
-            ->whereDate('due_date', '>=', $periodStart->toDateString())
+            ->when(
+                $membership->start_date->lte(Carbon::today()),
+                fn ($query) => $query->whereDate('due_date', '>=', $periodStart->toDateString())
+            )
             ->whereDate('due_date', '<=', Carbon::today()->toDateString())
             ->whereNotIn('status', ['canceled', 'refunded', 'expired'])
             ->exists();
@@ -468,6 +482,10 @@ class MemberAddonBookingService
      * already pays for. A charge for a later period that is already being
      * collected cannot be stopped any more, so the add-on then runs until the
      * end of that period instead of charging the member for nothing.
+     *
+     * An add-on booked in the app before the contract starts is only paid up
+     * to that start, so it ends the day before. Only those bookings store
+     * trial_granted.
      */
     private function cancellationDate(Membership $membership, Addon $addon): ?Carbon
     {
@@ -479,9 +497,11 @@ class MemberAddonBookingService
         $trialEnd = $this->trialEnd($addon);
         $startDate = $membership->start_date->copy()->startOfDay();
 
-        $effectiveAt = $trialEnd?->gte($today)
-            ? $trialEnd->copy()->startOfDay()
-            : $this->firstBillingDateAfter($membership, $startDate->gt($today) ? $startDate : $today)->subDay();
+        $effectiveAt = match (true) {
+            (bool) $trialEnd?->gte($today) => $trialEnd->copy()->startOfDay(),
+            $startDate->gt($today) && $addon->pivot->trial_granted !== null => $startDate->copy()->subDay(),
+            default => $this->firstBillingDateAfter($membership, $startDate->gt($today) ? $startDate : $today)->subDay(),
+        };
 
         $lastCollected = $membership->payments()
             ->where('metadata->addon_id', $addon->id)

@@ -438,6 +438,73 @@ class MemberAddonControllerTest extends TestCase
     }
 
     #[Test]
+    public function without_a_free_month_the_days_until_the_contract_starts_are_charged_at_once(): void
+    {
+        $this->precedeWithFreePeriod();
+        $this->addon->update(['trial_rest_of_month' => false]);
+
+        $this->asMember()->getJson($this->url())
+            ->assertOk()
+            ->assertJsonPath('data.addons.0.quote.trial_granted', false)
+            ->assertJsonPath('data.addons.0.quote.due_now', 3.34)
+            ->assertJsonPath('data.addons.0.quote.due_now_until', '2026-10-31')
+            ->assertJsonPath('data.addons.0.quote.first_billing_date', '2026-11-01');
+
+        $this->book()->assertCreated();
+
+        // 20.10. to 31.10. are 12 of 31 days.
+        $payments = $this->addonPayments();
+        $this->assertCount(1, $payments);
+        $this->assertEquals(3.34, (float) $payments[0]->amount);
+        $this->assertSame('2026-10-20', $payments[0]->due_date->toDateString());
+
+        Carbon::setTestNow('2026-11-01 10:00:00');
+        $this->runBilling();
+
+        $payments = $this->addonPayments();
+        $this->assertCount(2, $payments);
+        $this->assertSame('2026-11-01', $payments[1]->due_date->toDateString());
+        $this->assertEquals(8.62, (float) $payments[1]->amount);
+    }
+
+    #[Test]
+    public function an_addon_charged_until_the_contract_starts_can_be_cancelled_to_that_date(): void
+    {
+        $this->precedeWithFreePeriod();
+        $this->addon->update(['trial_rest_of_month' => false]);
+
+        $this->book()->assertCreated()->assertJsonPath('data.addons.0.cancellable_to', '2026-10-31');
+        $this->cancel('2026-10-31')->assertOk();
+
+        Carbon::setTestNow('2026-11-01 10:00:00');
+        $this->runBilling();
+
+        $this->assertCount(1, $this->addonPayments());
+    }
+
+    #[Test]
+    public function a_free_period_longer_than_a_month_is_charged_once_until_the_contract_starts(): void
+    {
+        $this->precedeWithFreePeriod()->update(['end_date' => '2026-12-31']);
+        $this->membership->update(['start_date' => '2027-01-01']);
+        $this->addon->update(['trial_rest_of_month' => false]);
+
+        // 73 days until 31.12. at the daily rate of December (31 days).
+        $this->book()->assertCreated();
+        $this->assertEquals(20.30, (float) $this->addonPayments()[0]->amount);
+
+        // Booked again after it was ended early: those days are already paid.
+        $this->membership->addons()->updateExistingPivot($this->addon->id, [
+            'cancelled_at' => '2026-10-25 09:00:00',
+            'cancellation_effective_at' => '2026-10-31',
+        ]);
+        Carbon::setTestNow('2026-12-10 10:00:00');
+
+        $this->book()->assertCreated();
+        $this->assertCount(1, $this->addonPayments());
+    }
+
+    #[Test]
     public function a_free_period_that_has_not_started_allows_no_booking(): void
     {
         $this->precedeWithFreePeriod()->update(['start_date' => '2026-10-21']);
