@@ -2902,7 +2902,7 @@
             },
             "post": {
                 "operationId": "memberAddon.store",
-                "description": "The first booking of an add-on is free for the rest of the month if the\nadd-on has this trial; every further booking is charged pro rata right\naway. The request repeats the terms from the `quote`. Responds with 409\nif they changed meanwhile, with 422 if the add-on cannot be booked and\nwith 404 if the membership does not belong to the member. Returns the\nupdated list. Needs a full session.",
+                "description": "The first booking of an add-on is free for the rest of the month if the\nadd-on has this trial; every further booking is charged pro rata right\naway. The request repeats the terms from the `quote`. Responds with 409\nif they changed meanwhile, with 422 if the add-on cannot be booked and\nwith 404 if the membership does not belong to the member. The member gets\na confirmation email. Returns the updated list. Needs a full session.",
                 "summary": "Book an add-on for a membership, with obligation to pay",
                 "tags": [
                     "MemberAddon"
@@ -3127,7 +3127,7 @@
         "/member/memberships/{membershipId}/addons/{addonId}": {
             "delete": {
                 "operationId": "memberAddon.destroy",
-                "description": "The add-on stays usable until its last day and is not charged for later\nperiods. The request repeats the date from `cancellable_to`. Responds\nwith 409 if it changed meanwhile, with 422 if the add-on is not booked,\nalready cancelled or included in the plan, and with 404 if the\nmembership does not belong to the member. Returns the updated list.\nNeeds a full session.",
+                "description": "The add-on stays usable until its last day and is not charged for later\nperiods. The request repeats the date from `cancellable_to`. Responds\nwith 409 if it changed meanwhile, with 422 if the add-on is not booked,\nalready cancelled or included in the plan, and with 404 if the\nmembership does not belong to the member. The member gets a confirmation\nemail. Returns the updated list.\nNeeds a full session.",
                 "summary": "Cancel a booked add-on",
                 "tags": [
                     "MemberAddon"

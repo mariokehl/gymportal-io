@@ -54,8 +54,8 @@ class MemberAddonController extends Controller
      * add-on has this trial; every further booking is charged pro rata right
      * away. The request repeats the terms from the `quote`. Responds with 409
      * if they changed meanwhile, with 422 if the add-on cannot be booked and
-     * with 404 if the membership does not belong to the member. Returns the
-     * updated list. Needs a full session.
+     * with 404 if the membership does not belong to the member. The member gets
+     * a confirmation email. Returns the updated list. Needs a full session.
      */
     public function store(BookMemberAddonRequest $request, int $membershipId): JsonResponse
     {
@@ -95,7 +95,8 @@ class MemberAddonController extends Controller
      * periods. The request repeats the date from `cancellable_to`. Responds
      * with 409 if it changed meanwhile, with 422 if the add-on is not booked,
      * already cancelled or included in the plan, and with 404 if the
-     * membership does not belong to the member. Returns the updated list.
+     * membership does not belong to the member. The member gets a confirmation
+     * email. Returns the updated list.
      * Needs a full session.
      */
     public function destroy(Request $request, int $membershipId, int $addonId): JsonResponse
@@ -113,7 +114,7 @@ class MemberAddonController extends Controller
         }
 
         try {
-            $this->bookingService->cancel($membership, $addonId, $validated['effective_at']);
+            $this->bookingService->cancel($member, $membership, $addonId, $validated['effective_at']);
         } catch (AddonBookingException $e) {
             return response()->json([
                 'success' => false,
@@ -147,14 +148,10 @@ class MemberAddonController extends Controller
     private function payload(Member $member, Membership $membership): array
     {
         $isVerified = (bool) $member->currentAccessToken()?->can('full');
-        $iban = $isVerified ? $this->bookingService->directDebitMethod($member)?->iban : null;
-
-        // Older records store the IBAN in groups of four
-        $iban = preg_replace('/\s+/', '', (string) $iban);
 
         return [
             'addons' => $this->bookingService->overview($member, $membership, $isVerified),
-            'payment_account' => $iban !== '' ? substr($iban, 0, 2).'•• '.substr($iban, -4) : null,
+            'payment_account' => $isVerified ? $this->bookingService->maskedAccount($member) : null,
             'terms_url' => $member->gym?->getLegalUrl(GymLegalUrl::TYPE_TERMS_AND_CONDITIONS),
             'withdrawal_url' => $member->gym?->getLegalUrl(GymLegalUrl::TYPE_CANCELLATION_POLICY),
         ];

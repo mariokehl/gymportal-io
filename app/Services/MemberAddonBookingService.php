@@ -3,7 +3,11 @@
 namespace App\Services;
 
 use App\Exceptions\AddonBookingException;
+use App\Mail\AddonBookingConfirmationMail;
+use App\Mail\AddonCancellationConfirmationMail;
+use App\Mail\Dispatching\MemberMailDispatcher;
 use App\Models\Addon;
+use App\Models\GymLegalUrl;
 use App\Models\Member;
 use App\Models\Membership;
 use App\Models\Payment;
@@ -26,6 +30,7 @@ class MemberAddonBookingService
 
     public function __construct(
         private readonly PaymentService $paymentService,
+        private readonly MemberMailDispatcher $mailDispatcher,
     ) {}
 
     /**
@@ -64,7 +69,7 @@ class MemberAddonBookingService
     }
 
     /**
-     * Book an add-on on the terms the member confirmed.
+     * Book an add-on on the terms the member confirmed and confirm it by email.
      *
      * @param  array{price: float|string, due_now: float|string, trial_granted: bool, first_billing_date: string}  $confirmed
      *
@@ -72,7 +77,7 @@ class MemberAddonBookingService
      */
     public function book(Member $member, Membership $membership, int $addonId, array $confirmed): void
     {
-        DB::transaction(function () use ($member, $membership, $addonId, $confirmed) {
+        [$addon, $quote] = DB::transaction(function () use ($member, $membership, $addonId, $confirmed) {
             // Serializes bookings of the member, so a double tap cannot book
             // twice and two contracts cannot both claim the free month.
             Member::whereKey($member->id)->lockForUpdate()->first();
@@ -106,20 +111,39 @@ class MemberAddonBookingService
                 'addon_id' => $addon->id,
                 'quote' => $quote,
             ]);
+
+            return [$addon, $quote];
         });
+
+        // Sent after the commit; a failed mail is logged and must not undo or
+        // hide a booking that is already binding.
+        $this->mailDispatcher->sendToMember($member, new AddonBookingConfirmationMail(
+            $member,
+            $membership,
+            $addon,
+            $member->gym,
+            $quote,
+            now(),
+            $this->maskedAccount($member),
+            $member->gym->getLegalUrl(GymLegalUrl::TYPE_TERMS_AND_CONDITIONS),
+            $member->gym->getLegalUrl(GymLegalUrl::TYPE_CANCELLATION_POLICY),
+        ));
     }
 
     /**
-     * Cancel a booked add-on to the date the member confirmed.
+     * Cancel a booked add-on to the date the member confirmed and confirm it
+     * by email.
      *
      * Unlike a booking this needs no direct debit and no monthly plan: a
      * member can always get out of an add-on they pay for.
      *
      * @throws AddonBookingException
      */
-    public function cancel(Membership $membership, int $addonId, string $confirmedDate): void
+    public function cancel(Member $member, Membership $membership, int $addonId, string $confirmedDate): void
     {
-        DB::transaction(function () use ($membership, $addonId, $confirmedDate) {
+        $receivedAt = now();
+
+        [$addon, $effectiveAt] = DB::transaction(function () use ($membership, $addonId, $confirmedDate) {
             /** @var Membership $membership */
             $membership = Membership::whereKey($membership->id)->lockForUpdate()->firstOrFail();
 
@@ -150,7 +174,18 @@ class MemberAddonBookingService
                 'addon_id' => $addon->id,
                 'effective_at' => $effectiveAt->toDateString(),
             ]);
+
+            return [$addon, $effectiveAt];
         });
+
+        $this->mailDispatcher->sendToMember($member, new AddonCancellationConfirmationMail(
+            $member,
+            $membership,
+            $addon,
+            $member->gym,
+            $receivedAt,
+            $effectiveAt,
+        ));
     }
 
     /**
@@ -168,6 +203,17 @@ class MemberAddonBookingService
             && in_array($method->sepa_mandate_status, ['signed', 'active'], true);
 
         return $isUsable ? $method : null;
+    }
+
+    /**
+     * Account the add-ons are collected from, e.g. "DE•• 1234", or null.
+     */
+    public function maskedAccount(Member $member): ?string
+    {
+        // Older records store the IBAN in groups of four
+        $iban = preg_replace('/\s+/', '', (string) $this->directDebitMethod($member)?->iban);
+
+        return $iban !== '' ? substr($iban, 0, 2).'•• '.substr($iban, -4) : null;
     }
 
     /**

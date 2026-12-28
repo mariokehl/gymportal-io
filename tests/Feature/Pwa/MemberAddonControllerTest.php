@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Pwa;
 
+use App\Mail\AddonBookingConfirmationMail;
+use App\Mail\AddonCancellationConfirmationMail;
 use App\Models\Addon;
 use App\Models\Gym;
 use App\Models\GymLegalUrl;
@@ -13,6 +15,7 @@ use App\Models\PaymentMethod;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -39,6 +42,7 @@ class MemberAddonControllerTest extends TestCase
         parent::setUp();
 
         Carbon::setTestNow('2026-10-20 10:00:00');
+        Mail::fake();
 
         $gym = Gym::factory()->create();
         $this->member = Member::factory()->create(['gym_id' => $gym->id]);
@@ -531,5 +535,78 @@ class MemberAddonControllerTest extends TestCase
         $this->asMember()
             ->deleteJson($this->url($foreign).'/'.$this->addon->id, ['effective_at' => '2026-10-31'])
             ->assertNotFound();
+    }
+
+    #[Test]
+    public function the_first_booking_is_confirmed_by_email(): void
+    {
+        foreach ([GymLegalUrl::TYPE_TERMS_AND_CONDITIONS => 'agb', GymLegalUrl::TYPE_CANCELLATION_POLICY => 'widerruf'] as $type => $path) {
+            GymLegalUrl::create(['gym_id' => $this->member->gym_id, 'type' => $type, 'url' => 'https://example.com/'.$path]);
+        }
+
+        $this->book()->assertCreated();
+
+        Mail::assertSent(AddonBookingConfirmationMail::class, 1);
+        Mail::assertSent(AddonBookingConfirmationMail::class, function ($mail) {
+            $mail->assertTo($this->member->email);
+            $mail->assertSeeInOrderInHtml([
+                'Getränke-Flat', '20.10.2026, 10:00 Uhr', '8,62 €', 'Gratis bis', '31.10.2026',
+                'Erste Abbuchung zum', '01.11.2026', 'DE•• 1234',
+                'https://example.com/agb', 'https://example.com/widerruf',
+            ]);
+            $mail->assertDontSeeInHtml('Heute fällig');
+
+            return true;
+        });
+    }
+
+    #[Test]
+    public function a_further_booking_is_confirmed_with_the_amount_due_now(): void
+    {
+        $this->endedBooking();
+
+        $this->book()->assertCreated();
+
+        Mail::assertSent(AddonBookingConfirmationMail::class, function ($mail) {
+            $mail->assertSeeInOrderInHtml(['Heute fällig', '3,34 €', '31.10.2026', 'Nächste Abbuchung zum', '01.11.2026']);
+            $mail->assertDontSeeInHtml('Gratis bis');
+
+            return true;
+        });
+    }
+
+    #[Test]
+    public function a_cancellation_is_confirmed_by_email(): void
+    {
+        $this->runningBooking();
+
+        $this->cancel('2026-10-31')->assertOk();
+
+        Mail::assertSent(AddonCancellationConfirmationMail::class, 1);
+        Mail::assertSent(AddonCancellationConfirmationMail::class, function ($mail) {
+            $mail->assertTo($this->member->email);
+            $mail->assertSeeInOrderInHtml(['Getränke-Flat', '20.10.2026, 10:00 Uhr', 'Endet am', '31.10.2026']);
+
+            return true;
+        });
+    }
+
+    #[Test]
+    public function a_rejected_request_sends_no_email(): void
+    {
+        $this->book(['price' => 1])->assertStatus(409);
+        $this->cancel('2026-10-31')->assertStatus(422);
+
+        Mail::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_failed_email_does_not_undo_the_booking(): void
+    {
+        Mail::shouldReceive('to->send')->once()->andThrow(new \RuntimeException('SMTP down'));
+
+        $this->book()->assertCreated();
+
+        $this->assertTrue($this->member->hasActiveAddon($this->addon->id));
     }
 }
