@@ -69,11 +69,12 @@ class AuthController extends AbstractAuthController
     }
 
     /**
-     * Only members with an active status may log in.
+     * Active members may log in, and pending ones, e.g. during a presale
+     * before their contract starts.
      */
     protected function isMemberEligible(Member $member): bool
     {
-        return $member->status === 'active';
+        return in_array($member->status, ['active', 'pending'], true);
     }
 
     /**
@@ -394,7 +395,8 @@ class AuthController extends AbstractAuthController
      * Branded apps from CROSS_LOCATION_MIN_APP_VERSION on search all
      * PWA-enabled gyms of the same owner, so members of every location can
      * log in. Order: members with an active membership first, then active
-     * member status, then the requested gym, then the most recent record.
+     * before pending before any other member status, then the requested gym,
+     * then the most recent record.
      *
      * @return Collection<int, Member>
      */
@@ -415,7 +417,7 @@ class AuthController extends AbstractAuthController
         return $query->whereIn('gym_id', $gymIds)
             ->withExists(['memberships as has_active_membership' => fn ($q) => $q->where('status', 'active')])
             ->orderByDesc('has_active_membership')
-            ->orderByRaw("CASE WHEN members.status = 'active' THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE members.status WHEN 'active' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END")
             ->orderByRaw('CASE WHEN members.gym_id = ? THEN 0 ELSE 1 END', [$gym->id])
             ->orderByDesc('id')
             ->get();
