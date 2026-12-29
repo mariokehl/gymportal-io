@@ -38,7 +38,10 @@ class ProcessDunning extends Command
         // the same way the payment run skips them.
         $gyms = Gym::withActiveAccess()
             ->when($this->option('gym-id'), fn ($query, $gymId) => $query->where('id', $gymId))
-            ->get();
+            ->get()
+            // Without an enabled payment method the payment run collects
+            // nothing, so members must not be dunned for the open claims.
+            ->filter(fn (Gym $gym) => $gym->hasEnabledPaymentMethod());
 
         if ($gyms->isEmpty()) {
             $this->warn('Keine Organisationen gefunden.');

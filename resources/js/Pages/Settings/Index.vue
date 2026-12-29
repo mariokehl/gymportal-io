@@ -242,6 +242,25 @@
                             </div>
                         </div>
 
+                        <!-- Warning: no payment method enabled -->
+                        <div v-if="hasNoActivePaymentMethod" role="status"
+                            class="flex gap-3 bg-warning-subtle border border-warning-line rounded-lg p-4">
+                            <TriangleAlert class="w-5 h-5 text-warning flex-none mt-px" aria-hidden="true" />
+                            <div>
+                                <h4 class="text-sm font-medium text-warning-strong">Keine Zahlungsart aktiv</h4>
+                                <p class="text-sm text-warning mt-1">
+                                    Solange keine Zahlungsart aktiv ist, findet kein Abrechnungslauf statt: Beiträge werden
+                                    weder erstellt noch eingezogen oder gemahnt, und Sie können keine neuen Mitglieder mit
+                                    Vertrag anlegen. Nach der Aktivierung werden ausgesetzte Beiträge nachträglich abgerechnet.
+                                </p>
+                                <p class="text-sm text-warning mt-2">
+                                    Aktivieren Sie mindestens eine Zahlungsart unter
+                                    <strong class="font-semibold">Standard Zahlungsarten</strong> oder richten Sie einen
+                                    externen Zahlungsdienstleister ein.
+                                </p>
+                            </div>
+                        </div>
+
                         <!-- Current payment methods from Model -->
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div v-for="method in currentPaymentMethods" :key="method.key"
@@ -481,7 +500,7 @@ import { ref, computed, onMounted } from 'vue'
 import { router } from '@inertiajs/vue3'
 import {
     Building2, Users, Plus, Signature, CreditCard,
-    Wallet, DollarSign, FileText, HandCoins, Mail, Smartphone, FileSignature, Ticket, Scale
+    Wallet, DollarSign, FileText, HandCoins, Mail, Smartphone, FileSignature, Ticket, Scale, TriangleAlert
 } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import AppShell from '@/Layouts/AppShell.vue'
@@ -529,6 +548,9 @@ const executionSettingsWidget = ref(null)
 // Payment methods state - will be loaded by the Model
 const standardMethods = ref([])
 const currentPaymentMethods = ref([])
+// Stays false until the first successful load, so the warning never shows on missing data
+const paymentMethodsLoaded = ref(false)
+const hasNoActivePaymentMethod = computed(() => paymentMethodsLoaded.value && currentPaymentMethods.value.length === 0)
 
 const mollieStatus = ref({
     isActive: false,
@@ -681,6 +703,7 @@ const loadPaymentMethods = async () => {
 
         standardMethods.value = data.methods.standard || []
         currentPaymentMethods.value = data.methods.enabled || []
+        paymentMethodsLoaded.value = true
 
         // Mollie Status update
         mollieStatus.value = {
