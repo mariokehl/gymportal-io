@@ -142,6 +142,29 @@ class AuthControllerTest extends TestCase
     }
 
     #[Test]
+    public function pending_member_can_log_in_before_the_contract_starts(): void
+    {
+        [$gym, $member] = $this->createGymWithMember([], ['status' => 'pending']);
+
+        $this->postJson('/api/pwa/auth/send-code', [
+            'email' => $member->email,
+            'gym_slug' => $gym->slug,
+        ], self::CROSS_LOCATION_APP_HEADERS)->assertOk();
+
+        Mail::assertSent(LoginCodeMail::class, fn ($m) => $m->hasTo($member->email));
+
+        $this->postJson('/api/pwa/auth/verify-code', [
+            'email' => $member->email,
+            'code' => LoginCode::where('member_id', $member->id)->sole()->code,
+            'gym_slug' => $gym->slug,
+        ], self::CROSS_LOCATION_APP_HEADERS)
+            ->assertOk()
+            ->assertJsonPath('token_type', 'full')
+            ->assertJsonPath('member.id', $member->id)
+            ->assertJsonPath('member.status', 'pending');
+    }
+
+    #[Test]
     public function send_login_code_creates_code_and_sends_mail_for_active_member(): void
     {
         [$gym, $member] = $this->createGymWithMember();
@@ -672,6 +695,26 @@ class AuthControllerTest extends TestCase
             ->assertOk();
 
         $this->assertDatabaseHas('login_codes', ['member_id' => $activeMember->id]);
+        $this->assertDatabaseMissing('login_codes', ['member_id' => $inactiveMember->id]);
+    }
+
+    #[Test]
+    public function send_login_code_prefers_pending_over_inactive_member_across_gyms(): void
+    {
+        [$entryGym, , $pendingMember] = $this->createSiblingGymsWithMember(['status' => 'pending']);
+        $inactiveMember = Member::factory()->create([
+            'gym_id' => $entryGym->id,
+            'email' => 'test@example.com',
+            'status' => 'inactive',
+        ]);
+
+        $this->postJson('/api/pwa/auth/send-code', [
+            'email' => 'test@example.com',
+            'gym_slug' => $entryGym->slug,
+        ], self::CROSS_LOCATION_APP_HEADERS)
+            ->assertOk();
+
+        $this->assertDatabaseHas('login_codes', ['member_id' => $pendingMember->id]);
         $this->assertDatabaseMissing('login_codes', ['member_id' => $inactiveMember->id]);
     }
 
