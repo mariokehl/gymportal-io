@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -909,6 +910,30 @@ class Gym extends Model
         return array_values(array_filter($this->getAllPaymentMethods(), function ($method) {
             return $method['enabled'];
         }));
+    }
+
+    /**
+     * Whether at least one payment method is enabled, standard or through an
+     * integration. Without one the billing and dunning runs skip the gym.
+     */
+    public function hasEnabledPaymentMethod(): bool
+    {
+        return $this->getEnabledPaymentMethods() !== [];
+    }
+
+    /**
+     * Gyms with active access whose billing is suspended because no payment
+     * method is enabled. Evaluated in PHP, since the state is spread over two
+     * JSON configurations and their defaults.
+     *
+     * @return Collection<int, Gym>
+     */
+    public static function withSuspendedBilling(): Collection
+    {
+        return static::withActiveAccess()
+            ->get(['id', 'name', 'payment_methods_config', 'mollie_config'])
+            ->reject(fn (Gym $gym) => $gym->hasEnabledPaymentMethod())
+            ->values();
     }
 
     /**

@@ -30,6 +30,7 @@ class ProcessMembershipDaily extends Command
         $results = [];
 
         $this->reportSkippedGyms();
+        $this->reportGymsWithSuspendedBilling();
 
         try {
             // Step 1: Update Membership Statuses
@@ -140,6 +141,29 @@ class ProcessMembershipDaily extends Command
 
         Log::info('Daily membership processing skips gyms without active access', [
             'gym_ids' => $skippedGyms->pluck('id')->all(),
+        ]);
+    }
+
+    /**
+     * Report the gyms the payment run does not bill because none of their
+     * payment methods is enabled.
+     */
+    protected function reportGymsWithSuspendedBilling(): void
+    {
+        $suspendedGyms = Gym::withSuspendedBilling();
+
+        if ($suspendedGyms->isEmpty()) {
+            return;
+        }
+
+        $this->warn("Billing suspended for {$suspendedGyms->count()} gym(s) without an enabled payment method:");
+        foreach ($suspendedGyms as $gym) {
+            $this->warn("  - #{$gym->id} {$gym->name}");
+        }
+        $this->newLine();
+
+        Log::info('Daily membership processing suspends billing for gyms without an enabled payment method', [
+            'gym_ids' => $suspendedGyms->pluck('id')->all(),
         ]);
     }
 }
