@@ -374,7 +374,9 @@ class DunningService
 
     protected function lastNotice(Member $member): ?DunningNotice
     {
-        return $member->dunningNotices()->orderByDesc('level')->first();
+        // The relation already sorts by level ascending; a further orderBy would
+        // only be appended and return the first notice instead of the last.
+        return $member->dunningNotices()->reorder('level', 'desc')->first();
     }
 
     /**

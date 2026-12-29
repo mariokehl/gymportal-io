@@ -180,6 +180,56 @@ class DunningServiceTest extends TestCase
         $this->assertSame('Mahngebühr', $feePayment->payment_method_text);
     }
 
+    public function test_level_three_counts_from_level_two_with_the_default_levels(): void
+    {
+        $gym = $this->gym();
+
+        $this->assertSame(
+            [1 => '2026-12-02', 2 => '2026-12-16', 3 => '2026-12-30'],
+            $this->datesOfDailyRuns($gym, dueDate: '2026-11-25'),
+        );
+    }
+
+    public function test_level_three_counts_from_level_two_with_configured_levels(): void
+    {
+        $levels = Gym::DEFAULT_DUNNING_LEVELS;
+        $levels[0]['trigger_days'] = 3;
+        $levels[1]['trigger_days'] = 7;
+        $levels[2]['trigger_days'] = 9;
+
+        $gym = $this->gym(['active' => true, 'levels' => $levels]);
+
+        $this->assertSame(
+            [1 => '2026-12-10', 2 => '2026-12-17', 3 => '2026-12-26'],
+            $this->datesOfDailyRuns($gym, dueDate: '2026-12-07'),
+        );
+    }
+
+    /**
+     * Run the dunning process once a day, like the scheduler does, and return
+     * the date each level was reached on.
+     *
+     * @return array<int, string>
+     */
+    private function datesOfDailyRuns(Gym $gym, string $dueDate, int $days = 45): array
+    {
+        $firstRun = Carbon::parse($dueDate)->setTime(6, 0);
+        $this->travelTo($firstRun);
+
+        $member = Member::factory()->create(['gym_id' => $gym->id]);
+        $this->overduePayment($member, daysOverdue: 0);
+
+        for ($day = 0; $day <= $days; $day++) {
+            $this->travelTo($firstRun->copy()->addDays($day));
+            $this->service->processGym($gym);
+        }
+
+        return $member->dunningNotices()
+            ->get()
+            ->mapWithKeys(fn (DunningNotice $notice) => [$notice->level => $notice->triggered_at->toDateString()])
+            ->all();
+    }
+
     public function test_it_never_escalates_beyond_level_three(): void
     {
         $gym = $this->gym();
