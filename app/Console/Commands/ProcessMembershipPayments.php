@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Addon;
+use App\Models\Gym;
 use App\Models\Membership;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
@@ -57,6 +58,13 @@ class ProcessMembershipPayments extends Command
 
     protected int $daysAhead = 14;
 
+    /**
+     * Gyms without any enabled payment method: nothing is created or collected.
+     *
+     * @var array<int, int>
+     */
+    protected array $suspendedGymIds = [];
+
     public function __construct(
         PaymentService $paymentService,
         MollieService $mollieService,
@@ -99,6 +107,10 @@ class ProcessMembershipPayments extends Command
             'contracts_expired' => 0,
             'errors' => [],
         ];
+
+        // Gyms without any enabled payment method are not billed. Contract
+        // renewals still run for them, only without creating payments.
+        $this->suspendedGymIds = Gym::withSuspendedBilling()->pluck('id')->all();
 
         // Gyms whose trial has expired without an active subscription are
         // skipped, every query below is limited to gyms with active access
@@ -155,6 +167,7 @@ class ProcessMembershipPayments extends Command
         ];
 
         $query = Payment::ofGymsWithActiveAccess()
+            ->whereNotIn('gym_id', $this->suspendedGymIds)
             ->where('status', 'pending')
             // Payment links and manual methods (cash, bank transfer, ...) are
             // settled by the member and must never be charged by the scheduler.
@@ -599,6 +612,15 @@ class ProcessMembershipPayments extends Command
         if (! $membership->member) {
             if ($this->verboseLog) {
                 $this->info("→ Skipping payment creation for deleted member in membership #{$membership->id}");
+            }
+
+            return 0;
+        }
+
+        // Checked here as well, since contract renewals create payments too
+        if (in_array($membership->member->gym_id, $this->suspendedGymIds, true)) {
+            if ($this->verboseLog) {
+                $this->info("→ Skipping payment creation for membership #{$membership->id}: gym has no enabled payment method");
             }
 
             return 0;

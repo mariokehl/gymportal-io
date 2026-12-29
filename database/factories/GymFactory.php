@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Gym;
+use App\Models\PaymentMethod;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
@@ -39,7 +40,18 @@ class GymFactory extends Factory
             'secondary_color' => '#64748b',
             'accent_color' => '#10b981',
             'scanner_secret_key' => Str::random(64),
+            // The system defaults enable nothing, which suspends billing
+            'payment_methods_config' => array_replace_recursive(PaymentMethod::getDefaultConfig(), [
+                'sepa_direct_debit' => ['enabled' => true],
+            ]),
         ];
+    }
+
+    public function withoutEnabledPaymentMethods(): static
+    {
+        return $this->state(fn () => [
+            'payment_methods_config' => PaymentMethod::getDefaultConfig(),
+        ]);
     }
 
     public function pwaDisabled(): static
