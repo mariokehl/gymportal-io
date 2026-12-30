@@ -763,7 +763,7 @@ class Gym extends Model
             'slug' => $this->slug,
             'description' => $this->member_app_description ?: $this->description,
             'logo' => $this->logo_path,
-            'logo_url' => $this->getPwaLogoUrl(),
+            'logo_url' => $this->logo_url,
             'email' => $this->email,
             'phone' => $this->phone,
             'address' => $this->address,
