@@ -239,6 +239,10 @@ class MollieService
      */
     public function createPaymentWithoutStoring(Member $member, Payment $payment, PaymentMethod $paymentMethod): MolliePayment
     {
+        if ($interruptedPayment = $this->findInterruptedPayment($member, $payment, $paymentMethod)) {
+            return $this->linkInterruptedPayment($interruptedPayment, $payment, $paymentMethod);
+        }
+
         $client = $this->initializeClient($member->gym);
         $config = $this->getConfig($member->gym);
 
@@ -268,6 +272,64 @@ class MollieService
 
         // Update payment in local database
         $this->updatePayment($molliePayment, $payment, $paymentMethod);
+
+        return $molliePayment;
+    }
+
+    /**
+     * Find the Mollie payment of a collection that was interrupted before its
+     * result was stored, e.g. because the process ran out of memory.
+     *
+     * Mollie forgets idempotency keys after one hour, which does not cover the
+     * next daily run, so the customer's payments are searched instead.
+     */
+    public function findInterruptedPayment(Member $member, Payment $payment, PaymentMethod $paymentMethod): ?MolliePayment
+    {
+        if (! $payment->hasInterruptedMollieCollection() || ! $paymentMethod->mollie_customer_id) {
+            return null;
+        }
+
+        // Tolerate a small clock difference between the application and Mollie
+        $startedAt = Carbon::parse($payment->metadata[Payment::MOLLIE_COLLECTION_STARTED_KEY])->subMinutes(5);
+
+        $customerPayments = $this->initializeClient($member->gym)
+            ->customerPayments
+            ->iteratorForId($paymentMethod->mollie_customer_id);
+
+        // Mollie returns the newest payments first
+        foreach ($customerPayments as $molliePayment) {
+            if (Carbon::parse($molliePayment->createdAt)->lt($startedAt)) {
+                break;
+            }
+
+            if ((int) data_get($molliePayment->metadata, 'payment_id') === $payment->id) {
+                return $molliePayment;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Link a payment found at Mollie instead of collecting it a second time.
+     *
+     * @throws Exception When the amounts differ and the case needs a manual review
+     */
+    private function linkInterruptedPayment(MolliePayment $molliePayment, Payment $payment, PaymentMethod $paymentMethod): MolliePayment
+    {
+        if ($molliePayment->amount->value !== number_format((float) $payment->amount, 2, '.', '')) {
+            throw new Exception("Mollie payment {$molliePayment->id} already exists for payment #{$payment->id} with a different amount");
+        }
+
+        $this->updatePayment($molliePayment, $payment, $paymentMethod);
+
+        // Its webhook found no local payment, so catch up on the status change
+        $this->processPaymentStatusChange($payment, $molliePayment);
+
+        Log::warning('Linked existing Mollie payment of an interrupted collection', [
+            'payment_id' => $payment->id,
+            'mollie_id' => $molliePayment->id,
+        ]);
 
         return $molliePayment;
     }
@@ -994,6 +1056,8 @@ class MollieService
             'metadata' => array_filter([
                 ...($payment->metadata ?? []),
                 'change_payment_state_url' => $molliePayment->_links->changePaymentState->href ?? null,
+                // The result is stored now, null drops the mark
+                Payment::MOLLIE_COLLECTION_STARTED_KEY => null,
             ]),
         ]);
     }

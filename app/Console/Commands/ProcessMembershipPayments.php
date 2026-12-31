@@ -287,6 +287,13 @@ class ProcessMembershipPayments extends Command
             return;
         }
 
+        // Committed before the transaction on purpose: if the process dies
+        // after Mollie accepted the payment, the rollback must not take the
+        // hint with it that a collection may already exist there.
+        if (str_starts_with($paymentMethod->type, 'mollie_') && ! $payment->mollie_payment_id) {
+            $payment->markMollieCollectionStarted();
+        }
+
         DB::beginTransaction();
         try {
             // Apply stored credit first. If it fully covers the payment, it is
@@ -294,6 +301,12 @@ class ProcessMembershipPayments extends Command
             $creditResult = $this->creditLedger->settlePayment($payment);
 
             if ($creditResult['fully_covered']) {
+                // Credit added after an interrupted run must not settle a
+                // payment that Mollie is already collecting.
+                if ($payment->hasInterruptedMollieCollection() && $this->mollieService->findInterruptedPayment($member, $payment, $paymentMethod)) {
+                    throw new \Exception("Payment #{$payment->id} is already being collected by Mollie, credit not applied");
+                }
+
                 if ($this->verboseLog) {
                     $this->info("→ Payment #{$payment->id} fully covered by credit");
                 }

@@ -61,6 +61,42 @@ class Payment extends Model
 
     protected $appends = ['status_text', 'status_color', 'payment_method_text', 'is_within_pause'];
 
+    /** Metadata key set while a Mollie collection has no confirmed result. */
+    public const MOLLIE_COLLECTION_STARTED_KEY = 'mollie_collection_started_at';
+
+    /** Set on the instance that started the collection, which is not interrupted. */
+    private bool $startedMollieCollection = false;
+
+    /**
+     * Whether an earlier Mollie collection was started without its result
+     * being stored, so the payment may already exist at Mollie.
+     */
+    public function hasInterruptedMollieCollection(): bool
+    {
+        return ! $this->startedMollieCollection
+            && ! $this->mollie_payment_id
+            && ! empty($this->metadata[self::MOLLIE_COLLECTION_STARTED_KEY]);
+    }
+
+    /**
+     * Remember that a Mollie collection is about to start. An existing mark is
+     * kept, since it states since when a payment may exist at Mollie.
+     */
+    public function markMollieCollectionStarted(): void
+    {
+        if ($this->hasInterruptedMollieCollection()) {
+            return;
+        }
+
+        $this->update([
+            'metadata' => array_merge($this->metadata ?? [], [
+                self::MOLLIE_COLLECTION_STARTED_KEY => now()->toIso8601String(),
+            ]),
+        ]);
+
+        $this->startedMollieCollection = true;
+    }
+
     /**
      * Whether this payment falls into its membership's pause period.
      *
