@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Gym;
 use App\Models\Member;
 use Firebase\JWT\JWT;
 use Illuminate\Support\Facades\Storage;
@@ -10,6 +11,12 @@ use PKPass\PKPassException;
 
 class WalletPassService
 {
+    /**
+     * Browsers may truncate longer save links, according to Google. A typical
+     * pass takes about 1700 characters, so there is little room for more fields.
+     */
+    private const GOOGLE_JWT_MAX_LENGTH = 1800;
+
     public function generateApplePass(Member $member): string
     {
         $gym = $member->gym;
@@ -111,8 +118,6 @@ class WalletPassService
 
     public function generateGoogleWalletUrl(Member $member): string
     {
-        $gym = $member->gym;
-
         $issuerId = config('services.google_wallet.issuer_id');
         $serviceAccountBase64 = config('services.google_wallet.service_account_base64');
 
@@ -128,55 +133,103 @@ class WalletPassService
         // A fresh object per pass: saving an existing object id would keep its old code.
         $objectId = $issuerId.'.guest-'.$member->id.'-'.time();
 
-        $payload = [
+        $object = [
+            'id' => $objectId,
+            'classId' => $issuerId.'.gymportal-guest-pass',
+            'genericType' => 'GENERIC_TYPE_UNSPECIFIED',
+            ...$this->googlePassContent($member),
+            'barcode' => [
+                'type' => 'QR_CODE',
+                'value' => $qrCode,
+                // Without it Google prints the raw code, token included.
+                'alternateText' => $member->member_number ? 'Nr. '.$member->member_number : 'Gäste-Zugang',
+            ],
+        ];
+
+        $jwt = $this->encodeGooglePass($object, $serviceAccount);
+
+        // The details are a convenience, a truncated link would not save at all.
+        foreach (['textModulesData', 'logo'] as $optional) {
+            if (strlen($jwt) <= self::GOOGLE_JWT_MAX_LENGTH) {
+                break;
+            }
+
+            unset($object[$optional]);
+            $jwt = $this->encodeGooglePass($object, $serviceAccount);
+        }
+
+        return 'https://pay.google.com/gp/v/save/'.$jwt;
+    }
+
+    /**
+     * Everything the guest sees on the Google pass, except for the QR code.
+     *
+     * @return array<string, mixed>
+     */
+    private function googlePassContent(Member $member): array
+    {
+        $gym = $member->gym;
+
+        $content = [
+            'hexBackgroundColor' => $this->googleBackgroundColor($gym),
+            // The full name: the display name is often just the location.
+            'cardTitle' => $this->googleText($gym->name),
+            'subheader' => $this->googleText('Gäste-Zugang'),
+            'header' => $this->googleText(trim($member->first_name.' '.$member->last_name)),
+        ];
+
+        // Google only shows images served over HTTPS. The app icon comes first
+        // because it is square, and the logo is cropped to a circle.
+        $logoUrl = $gym->getPwaLogoUrl();
+        if ($logoUrl && str_starts_with($logoUrl, 'https://')) {
+            $content['logo'] = ['sourceUri' => ['uri' => $logoUrl]];
+        }
+
+        $address = implode(', ', array_filter([
+            $gym->address,
+            trim($gym->postal_code.' '.$gym->city),
+        ]));
+        if ($address !== '') {
+            $content['textModulesData'] = [
+                ['id' => 'address', 'header' => 'Adresse', 'body' => $address],
+            ];
+        }
+
+        return $content;
+    }
+
+    /**
+     * The brand color, unless the pass shows the uploaded logo: that one is
+     * often transparent and made for a light background.
+     */
+    private function googleBackgroundColor(Gym $gym): string
+    {
+        $usesUploadedLogo = ! $gym->pwa_logo_url && $gym->logo_path;
+
+        return ($usesUploadedLogo ? null : $gym->primary_color) ?: ($gym->background_color ?: '#ffffff');
+    }
+
+    /**
+     * @return array{defaultValue: array{language: string, value: string}}
+     */
+    private function googleText(string $value): array
+    {
+        return ['defaultValue' => ['language' => 'de', 'value' => $value]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $object
+     * @param  array<string, mixed>  $serviceAccount
+     */
+    private function encodeGooglePass(array $object, array $serviceAccount): string
+    {
+        return JWT::encode([
             'iss' => $serviceAccount['client_email'],
             'aud' => 'google',
             'origins' => [rtrim(config('gymportal.guests_url'), '/')],
             'typ' => 'savetowallet',
-            'payload' => [
-                'genericObjects' => [
-                    [
-                        'id' => $objectId,
-                        'classId' => $issuerId.'.gymportal-guest-pass',
-                        'genericType' => 'GENERIC_TYPE_UNSPECIFIED',
-                        'hexBackgroundColor' => $gym->background_color ?? '#ffffff',
-                        'cardTitle' => [
-                            'defaultValue' => [
-                                'language' => 'de',
-                                'value' => 'Gäste-Zugang',
-                            ],
-                        ],
-                        'header' => [
-                            'defaultValue' => [
-                                'language' => 'de',
-                                'value' => $gym->getDisplayName(),
-                            ],
-                        ],
-                        'subheader' => [
-                            'defaultValue' => [
-                                'language' => 'de',
-                                'value' => $member->first_name.' '.$member->last_name,
-                            ],
-                        ],
-                        'textModulesData' => [
-                            [
-                                'id' => 'gym',
-                                'header' => 'Studio',
-                                'body' => $gym->getDisplayName(),
-                            ],
-                        ],
-                        'barcode' => [
-                            'type' => 'QR_CODE',
-                            'value' => $qrCode,
-                        ],
-                    ],
-                ],
-            ],
-        ];
-
-        $jwt = JWT::encode($payload, $serviceAccount['private_key'], 'RS256');
-
-        return 'https://pay.google.com/gp/v/save/'.$jwt;
+            'payload' => ['genericObjects' => [$object]],
+        ], $serviceAccount['private_key'], 'RS256');
     }
 
     /**
