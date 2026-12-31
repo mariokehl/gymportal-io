@@ -91,14 +91,16 @@ class GymController extends Controller
     }
 
     /**
-     * List all gyms with the PWA enabled.
+     * List all gyms with the PWA enabled and active access.
      *
      * Returns id, name, slug, logo and primary color of each gym, sorted by
-     * name, for a gym picker.
+     * name, for a gym picker. Gyms whose trial has expired without an active
+     * subscription are left out, but stay reachable by their slug.
      */
     public function index(): JsonResponse
     {
         $gyms = Gym::pwaEnabled()
+            ->withActiveAccess()
             ->select('id', 'name', 'slug', 'pwa_logo_url', 'logo_path', 'primary_color')
             ->orderBy('name')
             ->get()

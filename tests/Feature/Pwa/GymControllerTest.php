@@ -46,6 +46,26 @@ class GymControllerTest extends TestCase
             ->assertJson(['success' => true, 'data' => []]);
     }
 
+    #[Test]
+    public function index_excludes_gyms_without_trial_or_active_subscription(): void
+    {
+        $expired = Gym::factory()->withoutActiveSubscription()->create();
+        $inTrial = Gym::factory()->withoutActiveSubscription()->create([
+            'trial_ends_at' => now()->addDay(),
+        ]);
+        $subscribed = Gym::factory()->create(['trial_ends_at' => now()->subDay()]);
+
+        $response = $this->getJson('/api/pwa/gyms')->assertOk();
+
+        $this->assertEqualsCanonicalizing(
+            [$inTrial->id, $subscribed->id],
+            collect($response->json('data'))->pluck('id')->all()
+        );
+
+        // Members of the expired gym can still open it directly.
+        $this->getJson('/api/pwa/gyms/'.$expired->slug)->assertOk();
+    }
+
     // ------------------------------------------------------------------
     // show
     // ------------------------------------------------------------------
