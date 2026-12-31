@@ -15,9 +15,9 @@ unit-tests:
     docker:
       user: root
   before_script:
-    # The widget views format currency with NumberFormatter, so the intl
-    # extension is required. It is not part of the base image.
-    - install-php-extensions intl
+    # The widget views format currency with NumberFormatter (intl), and the
+    # Apple Wallet pass renders its images with gd. Neither is in the base image.
+    - install-php-extensions intl gd
     - cp .env.example .env
     - composer install --no-interaction --prefer-dist --no-progress --no-scripts
     - php artisan package:discover --ansi
