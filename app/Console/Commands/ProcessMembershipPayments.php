@@ -21,6 +21,9 @@ class ProcessMembershipPayments extends Command
     /** Payment method of the claims booked by the dunning process. */
     private const DUNNING_FEE_METHOD = 'dunning_fee';
 
+    /** Records held in memory at once, so the run does not grow with the data. */
+    private const CHUNK_SIZE = 200;
+
     /**
      * The name and signature of the console command.
      *
@@ -206,10 +209,10 @@ class ProcessMembershipPayments extends Command
             $query->where('member_id', $memberId);
         }
 
-        $duePayments = $query->with(['member', 'membership', 'member.defaultPaymentMethod', 'member.paymentMethods'])
-            ->get();
+        $this->info("Found {$query->count()} due payments to process");
 
-        $this->info("Found {$duePayments->count()} due payments to process");
+        $duePayments = $query->with(['member', 'membership', 'member.defaultPaymentMethod', 'member.paymentMethods'])
+            ->lazyById(self::CHUNK_SIZE);
 
         foreach ($duePayments as $payment) {
             try {
@@ -284,6 +287,13 @@ class ProcessMembershipPayments extends Command
             return;
         }
 
+        // Committed before the transaction on purpose: if the process dies
+        // after Mollie accepted the payment, the rollback must not take the
+        // hint with it that a collection may already exist there.
+        if (str_starts_with($paymentMethod->type, 'mollie_') && ! $payment->mollie_payment_id) {
+            $payment->markMollieCollectionStarted();
+        }
+
         DB::beginTransaction();
         try {
             // Apply stored credit first. If it fully covers the payment, it is
@@ -291,6 +301,12 @@ class ProcessMembershipPayments extends Command
             $creditResult = $this->creditLedger->settlePayment($payment);
 
             if ($creditResult['fully_covered']) {
+                // Credit added after an interrupted run must not settle a
+                // payment that Mollie is already collecting.
+                if ($payment->hasInterruptedMollieCollection() && $this->mollieService->findInterruptedPayment($member, $payment, $paymentMethod)) {
+                    throw new \Exception("Payment #{$payment->id} is already being collected by Mollie, credit not applied");
+                }
+
                 if ($this->verboseLog) {
                     $this->info("→ Payment #{$payment->id} fully covered by credit");
                 }
@@ -544,6 +560,8 @@ class ProcessMembershipPayments extends Command
         $query = Membership::ofGymsWithActiveAccess()
             ->where('status', 'active')
             ->whereDate('start_date', '<=', Carbon::today())
+            // Memberships carry no gym_id, the gym is resolved over the member
+            ->whereHas('member', fn ($q) => $q->whereNotIn('gym_id', $this->suspendedGymIds))
             ->whereHas('membershipPlan', function ($q) {
                 $q->where('is_free_trial_plan', false)
                     ->orWhereNull('is_free_trial_plan');
@@ -559,8 +577,10 @@ class ProcessMembershipPayments extends Command
             $query->where('member_id', $memberId);
         }
 
-        $memberships = $query->with(['member', 'membershipPlan', 'payments'])
-            ->get();
+        // The payment history is not eager loaded: it grows with every billing
+        // period, and only the latest payment is needed, which is queried below
+        $memberships = $query->with(['member', 'membershipPlan'])
+            ->lazyById(self::CHUNK_SIZE);
 
         foreach ($memberships as $membership) {
             try {
@@ -617,7 +637,7 @@ class ProcessMembershipPayments extends Command
             return 0;
         }
 
-        // Checked here as well, since contract renewals create payments too
+        // Contract renewals also run for suspended gyms and end up here
         if (in_array($membership->member->gym_id, $this->suspendedGymIds, true)) {
             if ($this->verboseLog) {
                 $this->info("→ Skipping payment creation for membership #{$membership->id}: gym has no enabled payment method");
@@ -840,7 +860,7 @@ class ProcessMembershipPayments extends Command
 
         // Get memberships expiring within the next month
         // Schließt bereits expired/cancelled und Gratis-Mitgliedschaften aus
-        $expiringMemberships = Membership::ofGymsWithActiveAccess()
+        $query = Membership::ofGymsWithActiveAccess()
             ->whereIn('status', ['active', 'paused'])
             ->whereNotNull('end_date')
             ->whereDate('end_date', '<=', Carbon::today()->addMonth())
@@ -849,11 +869,12 @@ class ProcessMembershipPayments extends Command
                 // Keine Gratis-Mitgliedschaften (diese laufen einfach aus)
                 $q->where('is_free_trial_plan', false)
                     ->orWhereNull('is_free_trial_plan');
-            })
-            ->with(['member', 'membershipPlan'])
-            ->get();
+            });
 
-        $this->info("Found {$expiringMemberships->count()} memberships to review for renewal");
+        $this->info("Found {$query->count()} memberships to review for renewal");
+
+        $expiringMemberships = $query->with(['member', 'membershipPlan'])
+            ->lazyById(self::CHUNK_SIZE);
 
         foreach ($expiringMemberships as $membership) {
             try {

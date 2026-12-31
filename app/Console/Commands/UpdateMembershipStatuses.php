@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Log;
 
 class UpdateMembershipStatuses extends Command
 {
+    /** Records held in memory at once, so the run does not grow with the data. */
+    private const CHUNK_SIZE = 200;
+
     protected $signature = 'memberships:update-statuses';
 
     protected $description = 'Aktualisiert Mitgliedschaftsstatus basierend auf Kündigungs- und Pausierungsdaten';
@@ -67,15 +70,17 @@ class UpdateMembershipStatuses extends Command
         // 4. Abgelaufene Mitgliedschaften auf 'expired' setzen
         // Erst expired wenn der komplette End-Tag vergangen ist (end_date < today)
         // Unbefristete Mitgliedschaften (end_date=null) werden nicht expired
-        $expiredMemberships = Membership::ofGymsWithActiveAccess()->shouldBeExpired()->get();
+        $expiredMemberships = Membership::ofGymsWithActiveAccess()->shouldBeExpired()->lazyById(self::CHUNK_SIZE);
+        $expiredCount = 0;
 
         foreach ($expiredMemberships as $membership) {
             $membership->markAsExpired('status_updater');
+            $expiredCount++;
             $updated++;
         }
 
-        if ($expiredMemberships->count() > 0) {
-            $this->info("{$expiredMemberships->count()} Mitgliedschaft(en) sind abgelaufen.");
+        if ($expiredCount > 0) {
+            $this->info("{$expiredCount} Mitgliedschaft(en) sind abgelaufen.");
         }
 
         // 5. Ausstehende Mitgliedschaften prüfen (z.B. nach 30 Tagen automatisch stornieren)
@@ -86,7 +91,7 @@ class UpdateMembershipStatuses extends Command
             ->where('status', 'pending')
             ->where('created_at', '<=', $timeoutCutoff)
             ->whereDate('start_date', '<=', $timeoutCutoff->toDateString())
-            ->get();
+            ->lazyById(self::CHUNK_SIZE);
 
         foreach ($pendingTimeout as $membership) {
             $membership->update([
@@ -103,7 +108,7 @@ class UpdateMembershipStatuses extends Command
         $activeMembers = Member::ofGymsWithActiveAccess()
             ->where('status', 'active')
             ->where('guest_access', false)
-            ->get();
+            ->lazyById(self::CHUNK_SIZE);
         $deactivatedCount = 0;
 
         foreach ($activeMembers as $member) {
