@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Gym;
 use App\Models\Member;
 use Firebase\JWT\JWT;
-use Illuminate\Support\Facades\Storage;
 use PKPass\PKPass;
 use PKPass\PKPassException;
 
@@ -16,6 +15,10 @@ class WalletPassService
      * pass takes about 1700 characters, so there is little room for more fields.
      */
     private const GOOGLE_JWT_MAX_LENGTH = 1800;
+
+    public function __construct(
+        private WalletPassImageService $images
+    ) {}
 
     public function generateApplePass(Member $member): string
     {
@@ -37,38 +40,53 @@ class WalletPassService
         $pass->setCertificateString(base64_decode($certBase64));
         $pass->setCertificatePassword($certPassword);
 
+        $background = $this->backgroundColor($gym);
+        $textColor = $this->hexToRgb($this->readableTextColor($background));
+        $address = $this->address($gym);
+        $barcode = [
+            'format' => 'PKBarcodeFormatQR',
+            'message' => $qrCode,
+            'messageEncoding' => 'iso-8859-1',
+            'altText' => $this->barcodeCaption($member),
+        ];
+
         $passData = [
             'formatVersion' => 1,
             'passTypeIdentifier' => $passTypeId,
             'serialNumber' => 'guest-'.$member->id.'-'.time(),
             'teamIdentifier' => $teamId,
-            'organizationName' => $gym->getDisplayName(),
-            'description' => 'Gäste-Zugang '.$gym->getDisplayName(),
-            'foregroundColor' => $this->hexToRgb($gym->text_color ?? '#1f2937'),
-            'backgroundColor' => $this->hexToRgb($gym->background_color ?? '#ffffff'),
+            'organizationName' => $gym->name,
+            'description' => 'Gäste-Zugang '.$gym->name,
+            // The full name: the display name is often just the location.
+            'logoText' => $gym->name,
+            'foregroundColor' => $textColor,
+            'labelColor' => $textColor,
+            'backgroundColor' => $this->hexToRgb($background),
             'generic' => [
                 'primaryFields' => [
                     [
                         'key' => 'name',
-                        'label' => 'Gast',
-                        'value' => $member->first_name.' '.$member->last_name,
+                        'label' => 'Gäste-Zugang',
+                        'value' => $this->guestName($member),
                     ],
                 ],
-                'secondaryFields' => [
+                'secondaryFields' => $address === '' ? [] : [
                     [
-                        'key' => 'gym',
-                        'label' => 'Studio',
-                        'value' => $gym->getDisplayName(),
+                        'key' => 'address',
+                        'label' => 'Adresse',
+                        'value' => $address,
                     ],
                 ],
                 'backFields' => [
                     [
-                        'key' => 'address',
+                        'key' => 'studio',
+                        'label' => 'Studio',
+                        'value' => $gym->name,
+                    ],
+                    [
+                        'key' => 'back_address',
                         'label' => 'Adresse',
-                        'value' => implode(', ', array_filter([
-                            $gym->address,
-                            $gym->postal_code.' '.$gym->city,
-                        ])),
+                        'value' => $address ?: '-',
                     ],
                     [
                         'key' => 'phone',
@@ -82,29 +100,14 @@ class WalletPassService
                     ],
                 ],
             ],
-            'barcode' => [
-                'format' => 'PKBarcodeFormatQR',
-                'message' => $qrCode,
-                'messageEncoding' => 'iso-8859-1',
-            ],
-            'barcodes' => [
-                [
-                    'format' => 'PKBarcodeFormatQR',
-                    'message' => $qrCode,
-                    'messageEncoding' => 'iso-8859-1',
-                ],
-            ],
+            'barcode' => $barcode,
+            'barcodes' => [$barcode],
         ];
 
         $pass->setData(json_encode($passData));
 
-        // Add logo if available
-        if ($gym->logo_path) {
-            $logoContent = Storage::disk('public')->get($gym->logo_path);
-            if ($logoContent) {
-                $pass->addFileContent($logoContent, 'logo.png');
-                $pass->addFileContent($logoContent, 'icon.png');
-            }
+        foreach ($this->images->appleImages($gym) as $name => $content) {
+            $pass->addFileContent($content, $name);
         }
 
         try {
@@ -142,7 +145,7 @@ class WalletPassService
                 'type' => 'QR_CODE',
                 'value' => $qrCode,
                 // Without it Google prints the raw code, token included.
-                'alternateText' => $member->member_number ? 'Nr. '.$member->member_number : 'Gäste-Zugang',
+                'alternateText' => $this->barcodeCaption($member),
             ],
         ];
 
@@ -171,11 +174,11 @@ class WalletPassService
         $gym = $member->gym;
 
         $content = [
-            'hexBackgroundColor' => $this->googleBackgroundColor($gym),
+            'hexBackgroundColor' => $this->backgroundColor($gym),
             // The full name: the display name is often just the location.
             'cardTitle' => $this->googleText($gym->name),
             'subheader' => $this->googleText('Gäste-Zugang'),
-            'header' => $this->googleText(trim($member->first_name.' '.$member->last_name)),
+            'header' => $this->googleText($this->guestName($member)),
         ];
 
         // Google only shows images served over HTTPS. The app icon comes first
@@ -185,10 +188,7 @@ class WalletPassService
             $content['logo'] = ['sourceUri' => ['uri' => $logoUrl]];
         }
 
-        $address = implode(', ', array_filter([
-            $gym->address,
-            trim($gym->postal_code.' '.$gym->city),
-        ]));
+        $address = $this->address($gym);
         if ($address !== '') {
             $content['textModulesData'] = [
                 ['id' => 'address', 'header' => 'Adresse', 'body' => $address],
@@ -202,7 +202,7 @@ class WalletPassService
      * The brand color, unless the pass shows the uploaded logo: that one is
      * often transparent and made for a light background.
      */
-    private function googleBackgroundColor(Gym $gym): string
+    private function backgroundColor(Gym $gym): string
     {
         $usesUploadedLogo = ! $gym->pwa_logo_url && $gym->logo_path;
 
@@ -230,6 +230,41 @@ class WalletPassService
             'typ' => 'savetowallet',
             'payload' => ['genericObjects' => [$object]],
         ], $serviceAccount['private_key'], 'RS256');
+    }
+
+    private function guestName(Member $member): string
+    {
+        return trim($member->first_name.' '.$member->last_name);
+    }
+
+    private function address(Gym $gym): string
+    {
+        return implode(', ', array_filter([
+            $gym->address,
+            trim($gym->postal_code.' '.$gym->city),
+        ]));
+    }
+
+    private function barcodeCaption(Member $member): string
+    {
+        return $member->member_number ? 'Nr. '.$member->member_number : 'Gäste-Zugang';
+    }
+
+    /**
+     * White, unless its WCAG contrast is too low for large text. Google picks
+     * the text color itself, Apple leaves it to the pass.
+     */
+    private function readableTextColor(string $background): string
+    {
+        $channels = array_map(function (?int $value): float {
+            $value = (int) $value / 255;
+
+            return $value <= 0.04045 ? $value / 12.92 : (($value + 0.055) / 1.055) ** 2.4;
+        }, sscanf($background, '#%02x%02x%02x'));
+
+        $luminance = 0.2126 * $channels[0] + 0.7152 * $channels[1] + 0.0722 * $channels[2];
+
+        return 1.05 / ($luminance + 0.05) >= 3 ? '#ffffff' : '#1f2937';
     }
 
     /**
