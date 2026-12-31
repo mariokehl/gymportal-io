@@ -774,8 +774,8 @@
         "/gyms": {
             "get": {
                 "operationId": "gym.index",
-                "description": "Returns id, name, slug, logo and primary color of each gym, sorted by\nname, for a gym picker.",
-                "summary": "List all gyms with the PWA enabled",
+                "description": "Returns id, name, slug, logo and primary color of each gym, sorted by\nname, for a gym picker. Gyms whose trial has expired without an active\nsubscription are left out, but stay reachable by their slug.",
+                "summary": "List all gyms with the PWA enabled and active access",
                 "tags": [
                     "Gym"
                 ],
