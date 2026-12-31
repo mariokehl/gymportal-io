@@ -15,7 +15,9 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('memberships:daily-process', ['--verbose-log'])
     ->dailyAt('02:00')
     ->timezone('Europe/Berlin')
-    ->withoutOverlapping()
+    // Released after 3 hours: with the default of 24 hours, the lock of a killed
+    // run could still be held when the next daily run starts
+    ->withoutOverlapping(180)
     ->onOneServer()
     ->onSuccess(function () {
         Log::info('Daily membership processing completed successfully');
